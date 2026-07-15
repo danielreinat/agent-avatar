@@ -170,6 +170,13 @@ defmodule AgentAvatar.Tracker do
   # one minute later. They are one lifecycle notice, not two completions. Keep
   # the reminder only while the original completion is still unread, and never
   # replay duplicate Stop events without intervening work.
+  defp notice_action(state, %{kind: "working", provider: provider, session_id: session_id}) do
+    case Map.get(state.sessions, {provider, session_id}) do
+      %{event: %{kind: "working"}} -> :skip
+      _ -> :insert
+    end
+  end
+
   defp notice_action(state, %{kind: kind, provider: provider, session_id: session_id})
        when kind in ~w(completed reminder) do
     case Map.get(state.sessions, {provider, session_id}) do

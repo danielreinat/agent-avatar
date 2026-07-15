@@ -4,7 +4,7 @@ defmodule AgentAvatar.DisplayState do
   @sleep_after_seconds 45
   @settled_kinds ~w(completed task_completed agent_finished session_started notification session_ended)
 
-  def kind(nil, _session, _now), do: "idle"
+  def kind(nil, _session, _now), do: "sleeping"
 
   def kind(event, %{unread: false, updated_at: updated_at}, %DateTime{} = now)
       when event.kind in @settled_kinds do

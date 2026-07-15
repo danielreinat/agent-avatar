@@ -3,6 +3,10 @@ defmodule AgentAvatar.DisplayStateTest do
 
   alias AgentAvatar.DisplayState
 
+  test "shows providers without an active session as sleeping" do
+    assert DisplayState.kind(nil, nil, ~U[2026-07-15 14:30:00Z]) == "sleeping"
+  end
+
   test "settles completed visual states into sleep after inactivity" do
     now = ~U[2026-07-15 14:30:00Z]
     session = %{unread: false, updated_at: DateTime.add(now, -46, :second)}

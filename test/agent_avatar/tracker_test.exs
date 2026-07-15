@@ -58,19 +58,43 @@ defmodule AgentAvatar.TrackerTest do
     assert Repo.aggregate(Event, :count) == 3
   end
 
+  for provider <- ~w(claude codex) do
+    test "coalesces consecutive working hooks for #{provider}" do
+      provider = unquote(provider)
+
+      ingest_for(provider, "UserPromptSubmit")
+      first = current_event(provider)
+      ingest_for(provider, "PreToolUse")
+      ingest_for(provider, "PostToolUse")
+
+      assert current_event(provider).id == first.id
+      assert Repo.aggregate(Event, :count) == 1
+
+      ingest_for(provider, "Stop")
+      ingest_for(provider, "UserPromptSubmit")
+
+      assert current_event(provider).kind == "working"
+      assert Repo.aggregate(Event, :count) == 3
+    end
+  end
+
   defp ingest(event_name, notification_type \\ nil) do
+    ingest_for("claude", event_name, notification_type)
+  end
+
+  defp ingest_for(provider, event_name, notification_type \\ nil) do
     payload = %{
       "hook_event_name" => event_name,
       "notification_type" => notification_type,
-      "session_id" => "claude-session"
+      "session_id" => "#{provider}-session"
     }
 
-    Tracker.ingest("claude", "iterm-session", payload)
+    Tracker.ingest(provider, "iterm-session", payload)
     Tracker.snapshot()
   end
 
-  defp current_event do
-    Tracker.snapshot().sessions[{"claude", "claude-session"}].event
+  defp current_event(provider \\ "claude") do
+    Tracker.snapshot().sessions[{provider, "#{provider}-session"}].event
   end
 
   defp wait_for_restart(previous, attempts \\ 50)
