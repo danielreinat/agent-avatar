@@ -1,0 +1,148 @@
+defmodule AgentAvatar.Tracker do
+  @moduledoc false
+  use GenServer
+
+  import Ecto.Query
+  alias AgentAvatar.{Audio, Event, EventNormalizer, Repo}
+
+  @topic "agent-avatar:events"
+  @unread_kinds ~w(needs_confirmation needs_input failed completed)
+
+  def start_link(_opts), do: GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
+
+  def ingest(provider, iterm_session_id, payload) do
+    GenServer.cast(__MODULE__, {:ingest, provider, iterm_session_id, payload})
+  end
+
+  def subscribe, do: Phoenix.PubSub.subscribe(AgentAvatar.PubSub, @topic)
+  def snapshot, do: GenServer.call(__MODULE__, :snapshot)
+  def acknowledge(id), do: GenServer.call(__MODULE__, {:acknowledge, id})
+  def clear_history, do: GenServer.call(__MODULE__, :clear_history)
+
+  @impl true
+  def init(_) do
+    {:ok, %{sessions: %{}, history: load_history()}}
+  end
+
+  @impl true
+  def handle_call(:snapshot, _from, state), do: {:reply, state, state}
+
+  def handle_call({:acknowledge, id}, _from, state) do
+    case Repo.get(Event, id) do
+      nil ->
+        {:reply, {:error, :not_found}, state}
+
+      event ->
+        event |> Ecto.Changeset.change(acknowledged: true) |> Repo.update()
+
+        history =
+          Enum.map(state.history, &if(&1.id == id, do: %{&1 | acknowledged: true}, else: &1))
+
+        sessions = acknowledge_session_event(state.sessions, id)
+        next = %{state | history: history, sessions: sessions}
+        broadcast(next)
+        {:reply, :ok, next}
+    end
+  end
+
+  def handle_call(:clear_history, _from, state) do
+    Repo.delete_all(Event)
+    next = %{state | history: [], sessions: %{}}
+    broadcast(next)
+    {:reply, :ok, next}
+  end
+
+  @impl true
+  def handle_cast({:ingest, provider, iterm_session_id, payload}, state) do
+    case EventNormalizer.normalize(provider, iterm_session_id, payload) do
+      {:error, _} ->
+        {:noreply, state}
+
+      attrs ->
+        case %Event{} |> Event.changeset(attrs) |> Repo.insert() do
+          {:ok, event} ->
+            next = put_event(state, event)
+            Audio.notify(event)
+            broadcast(next)
+            {:noreply, next}
+
+          {:error, _changeset} ->
+            {:noreply, state}
+        end
+    end
+  end
+
+  defp put_event(state, event) do
+    key = {event.provider, event.session_id}
+    current = Map.get(state.sessions, key, empty_session(event))
+    agents = update_agents(current.agents, event)
+    blocking = update_blocking(current.blocking, event)
+
+    session = %{
+      current
+      | event: event,
+        blocking: blocking,
+        agents: agents,
+        unread: current.unread or event.kind in @unread_kinds,
+        updated_at: event.occurred_at,
+        iterm_session_id: event.iterm_session_id || current.iterm_session_id,
+        cwd: event.cwd || current.cwd
+    }
+
+    %{
+      state
+      | sessions: Map.put(state.sessions, key, session),
+        history: [event | state.history] |> Enum.take(100)
+    }
+  end
+
+  defp empty_session(event) do
+    %{
+      provider: event.provider,
+      session_id: event.session_id,
+      event: event,
+      blocking: nil,
+      agents: MapSet.new(),
+      unread: false,
+      updated_at: event.occurred_at,
+      iterm_session_id: event.iterm_session_id,
+      cwd: event.cwd
+    }
+  end
+
+  defp update_agents(agents, %{kind: "agent_started", agent_id: id}),
+    do: MapSet.put(agents, id || "unknown")
+
+  defp update_agents(agents, %{kind: "agent_finished", agent_id: id}),
+    do: MapSet.delete(agents, id || "unknown")
+
+  defp update_agents(agents, _), do: agents
+
+  defp update_blocking(_blocking, %{kind: kind} = event)
+       when kind in ~w(needs_confirmation needs_input), do: event
+
+  defp update_blocking(_blocking, %{kind: kind})
+       when kind in ~w(working completed failed session_ended), do: nil
+
+  defp update_blocking(blocking, _), do: blocking
+
+  defp acknowledge_session_event(sessions, id) do
+    Map.new(sessions, fn {key, session} ->
+      event =
+        if session.event.id == id, do: %{session.event | acknowledged: true}, else: session.event
+
+      blocking = if session.blocking && session.blocking.id == id, do: nil, else: session.blocking
+      unread = blocking != nil or (event.kind in @unread_kinds and not event.acknowledged)
+      {key, %{session | event: event, blocking: blocking, unread: unread}}
+    end)
+  end
+
+  defp load_history do
+    Event |> order_by([e], desc: e.occurred_at) |> limit(100) |> Repo.all()
+  rescue
+    _ -> []
+  end
+
+  defp broadcast(state),
+    do: Phoenix.PubSub.broadcast(AgentAvatar.PubSub, @topic, {:avatar_state, state})
+end
