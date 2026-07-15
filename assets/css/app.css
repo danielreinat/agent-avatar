@@ -253,6 +253,41 @@ button { font: inherit; }
 .robot-eye.eye-right { right: 13px; }
 .robot-mouth { position: absolute; left: 50%; bottom: 9px; width: 18px; height: 3px; border: 0; border-radius: 1px; background: var(--glow); box-shadow: 0 0 0 1px color-mix(in srgb, var(--glow), transparent 60%); transform: translateX(-50%); }
 
+.screen-tool {
+  position: absolute;
+  z-index: 3;
+  top: 7px;
+  left: 50%;
+  width: 28px;
+  height: 30px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transform-origin: 20px 25px;
+}
+
+.screen-tool::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 12px;
+  width: 4px;
+  height: 25px;
+  background: var(--glow);
+  box-shadow: 2px 0 0 color-mix(in srgb, var(--glow), transparent 65%);
+}
+
+.screen-tool::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 6px;
+  background: var(--glow);
+  clip-path: polygon(8% 0, 92% 0, 92% 34%, 100% 34%, 100% 67%, 76% 67%, 76% 100%, 24% 100%, 24% 67%, 0 67%, 0 34%, 8% 34%);
+}
+
 .antenna { position: absolute; z-index: 3; top: 3px; left: 51px; width: 8px; height: 20px; border: 0; border-radius: 0; background: var(--outline); }
 .antenna i { position: absolute; top: -3px; left: -3px; width: 14px; height: 14px; border: 3px solid var(--outline); border-radius: 3px; background: var(--glow); box-shadow: inset 0 3px 0 rgba(255,255,255,.42); }
 .ear { position: absolute; z-index: 3; top: 36px; width: 15px; height: 27px; border: 3px solid var(--outline); border-radius: 2px; background: var(--accent); box-shadow: inset 0 4px 0 var(--accent-light); }
@@ -347,9 +382,10 @@ button { font: inherit; }
 
 .agent-count { position: absolute; z-index: 15; top: 22px; right: 7px; min-width: 22px; height: 22px; display: grid; place-items: center; padding: 0 5px; border: 2px solid white; border-radius: 50%; color: white; background: #ec9a27; box-shadow: 0 5px 13px rgba(28,35,54,.2); font-size: 9px; font-weight: 900; }
 
-.state-working .screen-face::before, .state-agent_started .screen-face::before { animation: screen-scan 1.25s steps(6,end) infinite; }
-.state-working .robot-eye { animation: working-eyes 1.8s ease-in-out infinite; }
-.state-working .robot-mouth { animation: working-mouth .72s ease-in-out infinite alternate; }
+.state-agent_started .screen-face::before { animation: screen-scan 1.25s steps(6,end) infinite; }
+.state-working .robot-eye, .state-working .robot-mouth { opacity: .12; animation: none; }
+.state-working .screen-tool { opacity: 1; animation: mining-pick .72s steps(4,end) infinite; }
+.state-working .screen-face::after { content: "+"; align-items: end; justify-items: start; padding: 5px 8px; font-size: 13px; animation: mining-spark .72s steps(4,end) infinite; }
 .state-working .arm-left { animation: type-left .46s ease-in-out infinite alternate; }
 .state-working .arm-right { animation: type-right .46s .18s ease-in-out infinite alternate; }
 .state-working .robot-body i { animation: code-pulse .9s ease-in-out infinite alternate; }
@@ -394,13 +430,18 @@ button { font: inherit; }
 .state-session_started .robot-eye { animation: boot-eyes 1.8s ease-in-out infinite; }
 .state-session_started .antenna i { animation: boot-beacon 1.8s ease-in-out infinite; }
 
-.state-notification .antenna i { animation: notification-ping 1.5s ease-out infinite; }
-.state-notification .robot-eye { animation: asking-eyes 1.4s ease-in-out infinite alternate; }
-.state-notification .robot-mouth { animation: working-mouth .8s ease-in-out infinite alternate; }
+.state-notification .antenna i, .state-reminder .antenna i { animation: notification-ping 1.5s ease-out infinite; }
+.state-notification .robot-eye, .state-reminder .robot-eye { animation: asking-eyes 1.4s ease-in-out infinite alternate; }
+.state-notification .robot-mouth, .state-reminder .robot-mouth { animation: working-mouth .8s ease-in-out infinite alternate; }
 
 .state-session_ended .screen-face::after { content: "z"; align-items: start; justify-items: end; padding: 6px 9px; animation: sleep-symbol 1.9s ease-in-out infinite; }
 .state-session_ended .robot-eye { top: 18px; height: 2px; border: 0; background: color-mix(in srgb, var(--glow), transparent 22%); animation: none; }
 .state-session_ended .robot-mouth { width: 10px; opacity: .45; }
+.state-sleeping .screen-face::after { content: "z z Z"; align-items: start; justify-items: end; padding: 5px 7px; font-size: 10px; letter-spacing: 1px; animation: sleeping-zzz 2.1s steps(4,end) infinite; }
+.state-sleeping .robot-eye { top: 18px; height: 2px; border: 0; background: color-mix(in srgb, var(--glow), transparent 18%); animation: none; }
+.state-sleeping .robot-mouth { width: 9px; opacity: .4; animation: sleeping-breath 2.1s steps(3,end) infinite; }
+.state-sleeping .antenna i { opacity: .5; animation: sleeping-beacon 2.1s steps(3,end) infinite; }
+.state-sleeping .robot { animation: sleeping-body 2.1s steps(3,end) infinite; }
 .state-idle .robot { opacity: .82; filter: drop-shadow(4px 5px 0 rgba(13,23,54,.13)) saturate(.72); }
 .state-idle .screen-face { animation: idle-screen 3.4s ease-in-out infinite; }
 .state-idle .robot-mouth { animation: idle-mouth 3.4s ease-in-out infinite; }
@@ -428,6 +469,8 @@ button { font: inherit; }
 @keyframes screen-scan { to { transform: translateX(210%); } }
 @keyframes working-eyes { 0%,100% { transform: translateX(-2px) scaleY(1); } 45% { transform: translateX(2px) scaleY(1); } 50% { transform: translateX(2px) scaleY(.15); } 55% { transform: translateX(2px) scaleY(1); } }
 @keyframes working-mouth { from { width: 13px; opacity: .65; } to { width: 23px; opacity: 1; } }
+@keyframes mining-pick { 0%,100% { transform: translateX(-50%) rotate(-38deg); } 45% { transform: translateX(-50%) rotate(22deg); } 62% { transform: translateX(-50%) rotate(15deg) translate(1px,1px); } }
+@keyframes mining-spark { 0%,40%,100% { opacity: 0; transform: translate(18px,-9px) scale(.6); } 48%,70% { opacity: 1; transform: translate(14px,-13px) scale(1); } }
 @keyframes type-left { from { transform: rotate(17deg); } to { transform: rotate(7deg) translateY(1px); } }
 @keyframes type-right { from { transform: rotate(-17deg); } to { transform: rotate(-7deg) translateY(1px); } }
 @keyframes code-pulse { to { transform: scale(1.12); opacity: .72; } }
@@ -461,6 +504,10 @@ button { font: inherit; }
 @keyframes boot-beacon { 0%,30% { opacity: .3; transform: scale(.75); } 52%,100% { opacity: 1; transform: scale(1); } }
 @keyframes notification-ping { 0% { box-shadow: 0 0 0 0 var(--glow); } 75%,100% { box-shadow: 0 0 0 9px transparent; } }
 @keyframes sleep-symbol { 0% { opacity: 0; transform: translate(-7px,7px) scale(.65); } 35%,65% { opacity: .85; } 100% { opacity: 0; transform: translate(3px,-5px) scale(1.1); } }
+@keyframes sleeping-zzz { 0% { opacity: 0; transform: translate(-4px,5px); } 35%,70% { opacity: .9; transform: translate(0,0); } 100% { opacity: 0; transform: translate(3px,-4px); } }
+@keyframes sleeping-breath { 50% { width: 13px; opacity: .65; } }
+@keyframes sleeping-beacon { 50% { opacity: .28; } }
+@keyframes sleeping-body { 50% { transform: translateY(1px); } }
 @keyframes idle-screen { 50% { box-shadow: inset 0 0 14px rgba(0,0,0,.4), 0 0 13px var(--accent-soft); } }
 @keyframes idle-mouth { 50% { width: 15px; opacity: .65; } }
 @keyframes alert-blink { to { transform: scale(1.28); opacity: .62; } }

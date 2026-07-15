@@ -4,26 +4,30 @@ defmodule AgentAvatarWeb.AvatarLive do
   alias AgentAvatar.Tracker
   alias AgentAvatar.Terminal.ITerm
   alias AgentAvatar.UsageCountdown
+  alias AgentAvatar.DisplayState
 
   @usage_tick 30_000
+  @display_tick 5_000
 
   @impl true
   def mount(params, _session, socket) do
     if connected?(socket) do
       Tracker.subscribe()
       Process.send_after(self(), :usage_tick, @usage_tick)
+      Process.send_after(self(), :display_tick, @display_tick)
     end
 
     state = Tracker.snapshot()
     provider = provider_param(params)
+    now = DateTime.utc_now()
 
     {:ok,
      socket
      |> assign(:page_title, "Agent Avatar")
-     |> assign(:now, DateTime.utc_now())
+     |> assign(:now, now)
      |> assign(:state, state)
      |> assign(:provider_name, provider)
-     |> assign(:provider, provider_state(state, provider))}
+     |> assign(:provider, provider_state(state, provider, now))}
   end
 
   @impl true
@@ -31,12 +35,22 @@ defmodule AgentAvatarWeb.AvatarLive do
     {:noreply,
      socket
      |> assign(:state, state)
-     |> assign(:provider, provider_state(state, socket.assigns.provider_name))}
+     |> assign(:provider, provider_state(state, socket.assigns.provider_name, socket.assigns.now))}
   end
 
   def handle_info(:usage_tick, socket) do
     Process.send_after(self(), :usage_tick, @usage_tick)
     {:noreply, assign(socket, :now, DateTime.utc_now())}
+  end
+
+  def handle_info(:display_tick, socket) do
+    Process.send_after(self(), :display_tick, @display_tick)
+    now = DateTime.utc_now()
+
+    {:noreply,
+     socket
+     |> assign(:now, now)
+     |> assign(:provider, provider_state(socket.assigns.state, socket.assigns.provider_name, now))}
   end
 
   @impl true
@@ -144,6 +158,7 @@ defmodule AgentAvatarWeb.AvatarLive do
               <i class="robot-eye eye-left"></i>
               <i class="robot-eye eye-right"></i>
               <i class="robot-mouth"></i>
+              <i class="screen-tool"></i>
             </span>
           </span>
           <span class="arm arm-left"></span>
@@ -171,11 +186,12 @@ defmodule AgentAvatarWeb.AvatarLive do
     """
   end
 
-  defp provider_state(state, provider) do
+  defp provider_state(state, provider, now) do
     sessions = state.sessions |> Map.values() |> Enum.filter(&(&1.provider == provider))
     top = Enum.min_by(sessions, &sort_key/1, fn -> nil end)
     event = top && (top.blocking || top.event)
     bubble_event = if event && event.acknowledged, do: nil, else: event
+    kind = DisplayState.kind(event, top, now)
 
     %{
       provider: provider,
@@ -183,9 +199,9 @@ defmodule AgentAvatarWeb.AvatarLive do
       short_label: if(provider == "codex", do: "Codex", else: "Claude"),
       event: event,
       bubble_event: bubble_event,
-      kind: if(event, do: event.kind, else: "idle"),
-      title: if(event, do: event.title, else: "En espera"),
-      detail: if(event, do: event.detail, else: "Sin sesiones activas"),
+      kind: kind,
+      title: if(kind == "sleeping", do: "Descansando", else: event_title(event)),
+      detail: if(kind == "sleeping", do: "Sin actividad reciente", else: event_detail(event)),
       unread: Enum.any?(sessions, & &1.unread),
       agent_count:
         sessions |> Enum.flat_map(&MapSet.to_list(&1.agents)) |> Enum.uniq() |> length(),
@@ -197,6 +213,12 @@ defmodule AgentAvatarWeb.AvatarLive do
   defp provider_param(%{"provider" => provider}) when provider in ~w(codex claude), do: provider
   defp provider_param(_), do: "codex"
 
+  defp event_title(nil), do: "En espera"
+  defp event_title(event), do: event.title
+
+  defp event_detail(nil), do: "Sin sesiones activas"
+  defp event_detail(event), do: event.detail
+
   defp sort_key(session) do
     event = session.blocking || session.event
     event_priority = if event.acknowledged, do: 98, else: priority(event.kind)
@@ -207,7 +229,7 @@ defmodule AgentAvatarWeb.AvatarLive do
 
   defp priority(kind) do
     Enum.find_index(
-      ~w(needs_confirmation needs_input failed completed task_completed agent_started working session_started idle),
+      ~w(needs_confirmation needs_input failed reminder completed task_completed agent_started working session_started idle),
       &(&1 == kind)
     ) || 99
   end
@@ -217,6 +239,8 @@ defmodule AgentAvatarWeb.AvatarLive do
   defp status_label("needs_confirmation"), do: "CONFIRMAR"
   defp status_label("needs_input"), do: "RESPONDER"
   defp status_label("failed"), do: "ERROR"
+  defp status_label("reminder"), do: "RECORDATORIO"
+  defp status_label("sleeping"), do: "DESCANSANDO"
   defp status_label(kind) when kind in ~w(completed task_completed), do: "TERMINADO"
   defp status_label("agent_started"), do: "AGENTE ENVIADO"
   defp status_label("agent_finished"), do: "AGENTE LISTO"

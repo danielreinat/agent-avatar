@@ -9,6 +9,7 @@ defmodule AgentAvatar.Audio do
     "agent_started" => "acknowledged.mp3",
     "agent_finished" => "task-complete.mp3",
     "completed" => "task-complete.mp3",
+    "reminder" => "acknowledged.mp3",
     "task_completed" => "task-complete.mp3",
     "failed" => "error.mp3"
   }

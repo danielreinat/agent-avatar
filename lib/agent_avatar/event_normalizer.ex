@@ -36,7 +36,7 @@ defmodule AgentAvatar.EventNormalizer do
   defp kind("PermissionRequest", _), do: "needs_confirmation"
   defp kind("Notification", "permission_prompt"), do: "needs_confirmation"
   defp kind("Notification", "agent_needs_input"), do: "needs_input"
-  defp kind("Notification", "idle_prompt"), do: "completed"
+  defp kind("Notification", "idle_prompt"), do: "reminder"
   defp kind("Notification", "agent_completed"), do: "completed"
   defp kind("Notification", _), do: "notification"
   defp kind("PreToolUse", _), do: "working"
@@ -53,6 +53,7 @@ defmodule AgentAvatar.EventNormalizer do
 
   defp severity(kind) when kind in ~w(needs_confirmation needs_input), do: "warning"
   defp severity("failed"), do: "error"
+  defp severity("reminder"), do: "warning"
   defp severity(kind) when kind in ~w(completed task_completed), do: "success"
   defp severity(_), do: "info"
 
@@ -70,6 +71,7 @@ defmodule AgentAvatar.EventNormalizer do
         "agent_finished" -> "ha recuperado un agente"
         "task_completed" -> "ha completado una subtarea"
         "completed" -> "ha terminado"
+        "reminder" -> "sigue esperando tu atención"
         "session_ended" -> "ha cerrado la sesión"
         _ -> Redactor.text(payload["title"] || "tiene una actualización")
       end
@@ -117,6 +119,9 @@ defmodule AgentAvatar.EventNormalizer do
 
   defp detail("completed", payload),
     do: Redactor.text(payload["message"] || "La tarea principal ha terminado")
+
+  defp detail("reminder", _payload),
+    do: "Recordatorio: la tarea terminó y aún no has abierto la sesión"
 
   defp detail("session_started", payload), do: Redactor.text(payload["cwd"] || "Sesión conectada")
 

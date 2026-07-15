@@ -41,3 +41,8 @@ npm-debug.log
 # Database files
 *.db
 *.db-*
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example

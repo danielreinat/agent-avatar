@@ -6,7 +6,7 @@ defmodule AgentAvatar.Tracker do
   alias AgentAvatar.{Audio, Event, EventNormalizer, Repo, UsageCache}
 
   @topic "agent-avatar:events"
-  @unread_kinds ~w(needs_confirmation needs_input failed completed)
+  @unread_kinds ~w(needs_confirmation needs_input failed completed reminder)
 
   def start_link(_opts), do: GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
 
@@ -24,7 +24,25 @@ defmodule AgentAvatar.Tracker do
 
   @impl true
   def init(_) do
-    {:ok, %{sessions: %{}, history: load_history(), usage: UsageCache.load()}}
+    history = load_history()
+
+    state =
+      history
+      |> Enum.reverse()
+      |> Enum.reduce(%{sessions: %{}, history: [], usage: UsageCache.load()}, fn event, state ->
+        put_event(state, event)
+      end)
+
+    sessions =
+      Map.new(state.sessions, fn {key, session} ->
+        unread =
+          session.blocking != nil or
+            (session.event.kind in @unread_kinds and not session.event.acknowledged)
+
+        {key, %{session | unread: unread}}
+      end)
+
+    {:ok, %{state | sessions: sessions, history: history}}
   end
 
   @impl true
@@ -62,15 +80,21 @@ defmodule AgentAvatar.Tracker do
         {:noreply, state}
 
       attrs ->
-        case %Event{} |> Event.changeset(attrs) |> Repo.insert() do
-          {:ok, event} ->
-            next = put_event(state, event)
-            Audio.notify(event)
-            broadcast(next)
-            {:noreply, next}
-
-          {:error, _changeset} ->
+        case notice_action(state, attrs) do
+          :skip ->
             {:noreply, state}
+
+          :insert ->
+            case %Event{} |> Event.changeset(attrs) |> Repo.insert() do
+              {:ok, event} ->
+                next = put_event(state, event)
+                Audio.notify(event)
+                broadcast(next)
+                {:noreply, next}
+
+              {:error, _changeset} ->
+                {:noreply, state}
+            end
         end
     end
   end
@@ -141,6 +165,29 @@ defmodule AgentAvatar.Tracker do
        when kind in ~w(working completed failed session_ended), do: nil
 
   defp update_blocking(blocking, _), do: blocking
+
+  # Claude emits Stop when work finishes and may emit Notification/idle_prompt
+  # one minute later. They are one lifecycle notice, not two completions. Keep
+  # the reminder only while the original completion is still unread, and never
+  # replay duplicate Stop events without intervening work.
+  defp notice_action(state, %{kind: kind, provider: provider, session_id: session_id})
+       when kind in ~w(completed reminder) do
+    case Map.get(state.sessions, {provider, session_id}) do
+      %{event: %{kind: previous_kind, acknowledged: acknowledged?}}
+      when previous_kind in ~w(completed reminder) ->
+        cond do
+          acknowledged? -> :skip
+          kind == previous_kind -> :skip
+          kind == "reminder" -> :insert
+          true -> :skip
+        end
+
+      _ ->
+        :insert
+    end
+  end
+
+  defp notice_action(_state, _attrs), do: :insert
 
   defp acknowledge_session_event(sessions, id) do
     Map.new(sessions, fn {key, session} ->

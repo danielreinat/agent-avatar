@@ -38,4 +38,18 @@ defmodule AgentAvatar.EventNormalizerTest do
     assert %{kind: "agent_started", agent_id: "agent-1", agent_type: "explorer"} =
              EventNormalizer.normalize("claude", "pane", payload)
   end
+
+  test "labels Claude idle prompts as reminders instead of repeated completions" do
+    payload = %{
+      "hook_event_name" => "Notification",
+      "notification_type" => "idle_prompt",
+      "session_id" => "session-idle"
+    }
+
+    event = EventNormalizer.normalize("claude", "pane", payload)
+
+    assert event.kind == "reminder"
+    assert event.title == "Claude sigue esperando tu atención"
+    assert event.detail =~ "Recordatorio"
+  end
 end
