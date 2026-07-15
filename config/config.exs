@@ -7,12 +7,25 @@
 # General application configuration
 import Config
 
+user_id =
+  System.get_env("UID") ||
+    case System.cmd("/usr/bin/id", ["-u"], stderr_to_stdout: true) do
+      {uid, 0} -> String.trim(uid)
+      _ -> "unknown"
+    end
+
 config :agent_avatar,
   ecto_repos: [AgentAvatar.Repo],
   generators: [timestamp_type: :utc_datetime],
   socket_path:
     System.get_env("AGENT_AVATAR_SOCKET") ||
       Path.join(System.user_home!(), "Library/Application Support/AgentAvatar/events.sock"),
+  inbox_path:
+    System.get_env("AGENT_AVATAR_INBOX") ||
+      Path.join(["/tmp", "agent-avatar-#{user_id}", "inbox"]),
+  usage_cache_path:
+    System.get_env("AGENT_AVATAR_USAGE_CACHE") ||
+      Path.join(System.user_home!(), "Library/Application Support/AgentAvatar/usage.json"),
   sound_dir:
     System.get_env("AGENT_AVATAR_SOUND_DIR") ||
       Path.join(System.user_home!(), ".claude/plugins/claude-sounds/sounds"),

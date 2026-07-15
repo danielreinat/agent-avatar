@@ -12,4 +12,9 @@ defmodule AgentAvatar.Terminal.ITermTest do
     assert {:error, :missing_session} = ITerm.reveal_url(nil)
     assert {:error, :missing_session} = ITerm.reveal_url("")
   end
+
+  test "extracts the stable iTerm session UUID used by AppleScript" do
+    assert ITerm.session_uuid("w0t0p2:ABC-DEF") == "ABC-DEF"
+    assert ITerm.session_uuid("ABC-DEF") == "ABC-DEF"
+  end
 end

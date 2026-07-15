@@ -30,31 +30,117 @@ const Hooks = {
   DragWindow: {
     mounted() {
       let dragging = false
+      let moved = false
+      let suppressClick = false
+      let startX = 0
+      let startY = 0
       let lastX = 0
       let lastY = 0
 
       this.el.addEventListener("pointerdown", event => {
-        if (event.button !== 0 || event.target.closest("button")) return
+        const dragSurface = event.target.closest(".robot")
+        if (event.button !== 0 || !dragSurface) return
         dragging = true
+        moved = false
+        startX = event.screenX
+        startY = event.screenY
         lastX = event.screenX
         lastY = event.screenY
-        this.el.setPointerCapture(event.pointerId)
-        event.preventDefault()
+        try { this.el.setPointerCapture(event.pointerId) } catch (_) {}
       })
 
       this.el.addEventListener("pointermove", event => {
         if (!dragging) return
+
+        if (!moved && Math.hypot(event.screenX - startX, event.screenY - startY) < 4) return
+
+        if (!moved) {
+          moved = true
+          this.el.classList.add("is-dragging")
+        }
+
         const dx = Math.round(event.screenX - lastX)
         const dy = Math.round(event.screenY - lastY)
         if (dx === 0 && dy === 0) return
         lastX = event.screenX
         lastY = event.screenY
         this.pushEvent("move-window", {dx, dy})
+        event.preventDefault()
       })
 
-      const stop = () => { dragging = false }
+      const stop = () => {
+        if (moved) suppressClick = true
+        dragging = false
+        moved = false
+        this.el.classList.remove("is-dragging")
+      }
+
+      this.el.addEventListener("click", event => {
+        if (!suppressClick) return
+        suppressClick = false
+        event.preventDefault()
+        event.stopImmediatePropagation()
+      }, true)
+
       this.el.addEventListener("pointerup", stop)
       this.el.addEventListener("pointercancel", stop)
+    }
+  },
+  BubbleVisibility: {
+    mounted() {
+      this.lastEventId = null
+      this.visibilityTimer = null
+      this.exitTimer = null
+      this.syncVisibility()
+    },
+    updated() {
+      this.syncVisibility()
+    },
+    destroyed() {
+      clearTimeout(this.visibilityTimer)
+      clearTimeout(this.exitTimer)
+    },
+    syncVisibility() {
+      const eventId = this.el.dataset.eventId || "none"
+      if (eventId === this.lastEventId) return
+      this.lastEventId = eventId
+      clearTimeout(this.visibilityTimer)
+      clearTimeout(this.exitTimer)
+
+      const visible = this.el.dataset.visible === "true"
+      const sticky = this.el.dataset.sticky === "true"
+      const bubble = this.el.querySelector(".speech-bubble")
+      bubble?.classList.remove("is-exiting")
+      this.pushEvent("bubble-visibility", {visible})
+
+      if (visible && !sticky) {
+        this.exitTimer = setTimeout(() => {
+          this.el.querySelector(".speech-bubble")?.classList.add("is-exiting")
+        }, 8000)
+
+        this.visibilityTimer = setTimeout(() => {
+          this.pushEvent("bubble-visibility", {visible: false})
+        }, 8400)
+      }
+    }
+  },
+  AnimatedBubble: {
+    mounted() {
+      this.focusTimer = null
+      this.onClick = event => {
+        event.preventDefault()
+        if (this.el.classList.contains("is-exiting")) return
+
+        this.el.classList.add("is-exiting")
+        this.focusTimer = setTimeout(() => {
+          this.pushEvent("focus", {provider: this.el.dataset.provider})
+        }, 300)
+      }
+      this.el.addEventListener("click", this.onClick)
+    },
+    destroyed() {
+      clearTimeout(this.focusTimer)
+      this.el.removeEventListener("click", this.onClick)
     }
   }
 }

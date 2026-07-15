@@ -18,6 +18,8 @@ defmodule AgentAvatar.Application do
         {Task.Supervisor, name: AgentAvatar.TaskSupervisor},
         AgentAvatar.Audio,
         AgentAvatar.Tracker,
+        AgentAvatar.UsageMonitor,
+        AgentAvatar.FileInbox,
         AgentAvatar.UnixSocket,
         AgentAvatarWeb.Endpoint
       ] ++ desktop_children()
@@ -30,18 +32,7 @@ defmodule AgentAvatar.Application do
 
   defp desktop_children do
     if Application.get_env(:agent_avatar, :desktop_enabled, false) do
-      [
-        {Desktop.Window,
-         [
-           app: :agent_avatar,
-           id: AgentAvatar.Window,
-           title: "Agent Avatar",
-           size: {660, 520},
-           min_size: {420, 320},
-           url: &AgentAvatarWeb.Endpoint.desktop_url/0
-         ]},
-        AgentAvatar.WindowStyler
-      ]
+      [AgentAvatar.WindowStyler]
     else
       []
     end

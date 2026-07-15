@@ -36,6 +36,31 @@ defmodule AgentAvatar.UnixSocketTest do
     assert event.iterm_session_id == "w0t0p0:SOCKET"
   end
 
+  test "accepts a sandbox-safe hook event from the file inbox" do
+    inbox = Application.fetch_env!(:agent_avatar, :inbox_path)
+    File.mkdir_p!(inbox)
+
+    payload =
+      Jason.encode!(%{
+        "hook_event_name" => "UserPromptSubmit",
+        "session_id" => "inbox-session",
+        "cwd" => "/tmp/inbox-test"
+      })
+
+    temporary = Path.join(inbox, ".event-#{System.unique_integer([:positive])}")
+    ready = temporary <> ".ready"
+    File.write!(temporary, "codex\nw0t0p0:INBOX\n" <> payload)
+    File.rename!(temporary, ready)
+
+    wait_until(fn ->
+      Enum.any?(Tracker.snapshot().history, &(&1.session_id == "inbox-session"))
+    end)
+
+    event = Enum.find(Tracker.snapshot().history, &(&1.session_id == "inbox-session"))
+    assert event.kind == "working"
+    assert event.iterm_session_id == "w0t0p0:INBOX"
+  end
+
   defp wait_until(fun, attempts \\ 50)
 
   defp wait_until(fun, attempts) when attempts > 0 do

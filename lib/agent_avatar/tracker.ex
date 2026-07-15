@@ -3,7 +3,7 @@ defmodule AgentAvatar.Tracker do
   use GenServer
 
   import Ecto.Query
-  alias AgentAvatar.{Audio, Event, EventNormalizer, Repo}
+  alias AgentAvatar.{Audio, Event, EventNormalizer, Repo, UsageCache}
 
   @topic "agent-avatar:events"
   @unread_kinds ~w(needs_confirmation needs_input failed completed)
@@ -14,6 +14,9 @@ defmodule AgentAvatar.Tracker do
     GenServer.cast(__MODULE__, {:ingest, provider, iterm_session_id, payload})
   end
 
+  def ingest_usage(provider, payload),
+    do: GenServer.cast(__MODULE__, {:ingest_usage, provider, payload})
+
   def subscribe, do: Phoenix.PubSub.subscribe(AgentAvatar.PubSub, @topic)
   def snapshot, do: GenServer.call(__MODULE__, :snapshot)
   def acknowledge(id), do: GenServer.call(__MODULE__, {:acknowledge, id})
@@ -21,7 +24,7 @@ defmodule AgentAvatar.Tracker do
 
   @impl true
   def init(_) do
-    {:ok, %{sessions: %{}, history: load_history()}}
+    {:ok, %{sessions: %{}, history: load_history(), usage: UsageCache.load()}}
   end
 
   @impl true
@@ -69,6 +72,19 @@ defmodule AgentAvatar.Tracker do
           {:error, _changeset} ->
             {:noreply, state}
         end
+    end
+  end
+
+  def handle_cast({:ingest_usage, provider, payload}, state) do
+    case AgentAvatar.Usage.normalize(provider, payload) do
+      nil ->
+        {:noreply, state}
+
+      usage ->
+        UsageCache.put(provider, usage)
+        next = %{state | usage: Map.put(state.usage, provider, usage)}
+        broadcast(next)
+        {:noreply, next}
     end
   end
 

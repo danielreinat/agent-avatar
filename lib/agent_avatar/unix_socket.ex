@@ -7,6 +7,23 @@ defmodule AgentAvatar.UnixSocket do
 
   def start_link(_opts), do: GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
 
+  def ingest_wire(data) when is_binary(data) and byte_size(data) <= @max_payload do
+    case parse_event(data) do
+      {:ok, provider, _iterm_session_id, payload}
+      when provider in ["codex_usage", "claude_usage"] ->
+        provider = String.replace_suffix(provider, "_usage", "")
+        AgentAvatar.Tracker.ingest_usage(provider, payload)
+
+      {:ok, provider, iterm_session_id, payload} ->
+        AgentAvatar.Tracker.ingest(provider, iterm_session_id, payload)
+
+      error ->
+        error
+    end
+  end
+
+  def ingest_wire(_data), do: {:error, :payload_too_large}
+
   @impl true
   def init(_) do
     path = Application.fetch_env!(:agent_avatar, :socket_path)
@@ -66,8 +83,8 @@ defmodule AgentAvatar.UnixSocket do
     :socket.close(client)
 
     case event do
-      {:ok, provider, iterm_session_id, payload} ->
-        AgentAvatar.Tracker.ingest(provider, iterm_session_id, payload)
+      {:ok, data} ->
+        ingest_wire(data)
 
       _ ->
         :ignored
@@ -80,21 +97,18 @@ defmodule AgentAvatar.UnixSocket do
   defp recv_event(client, data) do
     case :socket.recv(client, 0, 1_000) do
       {:ok, <<>>} ->
-        parse_event(data)
+        {:ok, data}
 
       {:ok, chunk} ->
         data = data <> chunk
 
-        case parse_event(data) do
-          {:ok, _, _, _} = event -> event
-          _ -> recv_event(client, data)
-        end
+        recv_event(client, data)
 
       {:error, :closed} ->
-        parse_event(data)
+        {:ok, data}
 
       {:error, :timeout} ->
-        parse_event(data)
+        {:ok, data}
 
       {:error, reason} ->
         {:error, reason}

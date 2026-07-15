@@ -5,11 +5,36 @@
 
 PROVIDER="${1:-}"
 SOCKET_PATH="${AGENT_AVATAR_SOCKET:-$HOME/Library/Application Support/AgentAvatar/events.sock}"
+USER_ID="$(/usr/bin/id -u 2>/dev/null || printf unknown)"
+INBOX_PATH="${AGENT_AVATAR_INBOX:-/tmp/agent-avatar-$USER_ID/inbox}"
 
 case "$PROVIDER" in
-  codex|claude) ;;
+  codex|claude|codex_usage|claude_usage) ;;
   *) exit 0 ;;
 esac
+
+# Codex hooks can run inside a sandbox that intentionally blocks Unix sockets.
+# An atomically renamed file in /tmp crosses that boundary without granting the
+# hook network access. The OTP inbox consumes it within 100 ms.
+umask 077
+
+if /bin/mkdir -p "$INBOX_PATH" 2>/dev/null; then
+  TEMP_EVENT="$(/usr/bin/mktemp "$INBOX_PATH/.event.XXXXXX" 2>/dev/null)"
+
+  if [ -n "$TEMP_EVENT" ]; then
+    {
+      printf '%s\n' "$PROVIDER"
+      printf '%s\n' "${ITERM_SESSION_ID:-}"
+      /bin/cat
+    } >"$TEMP_EVENT"
+
+    if /bin/mv "$TEMP_EVENT" "$TEMP_EVENT.ready" 2>/dev/null; then
+      exit 0
+    fi
+
+    /bin/rm -f "$TEMP_EVENT" 2>/dev/null
+  fi
+fi
 
 if [ ! -S "$SOCKET_PATH" ]; then
   exit 0

@@ -1,21 +1,29 @@
 defmodule AgentAvatarWeb.AvatarLive do
   use AgentAvatarWeb, :live_view
 
-  alias AgentAvatar.{Audio, Tracker}
+  alias AgentAvatar.Tracker
   alias AgentAvatar.Terminal.ITerm
+  alias AgentAvatar.UsageCountdown
+
+  @usage_tick 30_000
 
   @impl true
-  def mount(_params, _session, socket) do
-    if connected?(socket), do: Tracker.subscribe()
+  def mount(params, _session, socket) do
+    if connected?(socket) do
+      Tracker.subscribe()
+      Process.send_after(self(), :usage_tick, @usage_tick)
+    end
+
     state = Tracker.snapshot()
+    provider = provider_param(params)
 
     {:ok,
      socket
      |> assign(:page_title, "Agent Avatar")
+     |> assign(:now, DateTime.utc_now())
      |> assign(:state, state)
-     |> assign(:providers, providers(state))
-     |> assign(:audio_enabled, Audio.enabled?())
-     |> stream(:events, Enum.take(state.history, 8))}
+     |> assign(:provider_name, provider)
+     |> assign(:provider, provider_state(state, provider))}
   end
 
   @impl true
@@ -23,14 +31,18 @@ defmodule AgentAvatarWeb.AvatarLive do
     {:noreply,
      socket
      |> assign(:state, state)
-     |> assign(:providers, providers(state))
-     |> stream(:events, Enum.take(state.history, 8), reset: true)}
+     |> assign(:provider, provider_state(state, socket.assigns.provider_name))}
+  end
+
+  def handle_info(:usage_tick, socket) do
+    Process.send_after(self(), :usage_tick, @usage_tick)
+    {:noreply, assign(socket, :now, DateTime.utc_now())}
   end
 
   @impl true
   def handle_event("focus", %{"provider" => provider}, socket) do
-    case Enum.find(socket.assigns.providers, &(&1.provider == provider)) do
-      %{event: %{id: id}, iterm_session_id: session_id} ->
+    case socket.assigns.provider do
+      %{provider: ^provider, event: %{id: id}, iterm_session_id: session_id} ->
         ITerm.reveal(session_id)
         Tracker.acknowledge(id)
 
@@ -41,35 +53,15 @@ defmodule AgentAvatarWeb.AvatarLive do
     {:noreply, socket}
   end
 
-  def handle_event("focus-event", %{"id" => id}, socket) do
-    with {id, ""} <- Integer.parse(id),
-         event when not is_nil(event) <- Enum.find(socket.assigns.state.history, &(&1.id == id)) do
-      ITerm.reveal(event.iterm_session_id)
-      Tracker.acknowledge(id)
-    else
-      _ -> :ok
-    end
-
-    {:noreply, socket}
-  end
-
-  def handle_event("acknowledge", %{"id" => id}, socket) do
-    with {id, ""} <- Integer.parse(id), do: Tracker.acknowledge(id)
-    {:noreply, socket}
-  end
-
-  def handle_event("toggle-audio", _, socket) do
-    {:noreply, assign(socket, :audio_enabled, Audio.toggle())}
-  end
-
   def handle_event("move-window", %{"dx" => dx, "dy" => dy}, socket)
       when is_integer(dx) and is_integer(dy) do
-    AgentAvatar.WindowStyler.move_by(dx, dy)
+    AgentAvatar.WindowStyler.move_by(socket.assigns.provider_name, dx, dy)
     {:noreply, socket}
   end
 
-  def handle_event("clear-history", _, socket) do
-    Tracker.clear_history()
+  def handle_event("bubble-visibility", %{"visible" => visible?}, socket)
+      when is_boolean(visible?) do
+    AgentAvatar.WindowStyler.set_bubble(socket.assigns.provider_name, visible?)
     {:noreply, socket}
   end
 
@@ -77,82 +69,9 @@ defmodule AgentAvatarWeb.AvatarLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
-      <main id="avatar-app" class="avatar-shell">
-        <header id="window-drag-handle" class="app-header" phx-hook="DragWindow">
-          <div>
-            <p class="eyebrow">iTerm2 companion</p>
-            <h1>Agent Avatar</h1>
-          </div>
-          <div class="header-actions">
-            <button
-              id="audio-toggle"
-              class={"icon-button #{if @audio_enabled, do: "is-on"}"}
-              phx-click="toggle-audio"
-              title="Activar o silenciar sonidos"
-            >
-              <span>{if @audio_enabled, do: "♪", else: "×"}</span>
-            </button>
-            <span class="drag-hint">arrástrame</span>
-          </div>
-        </header>
-
-        <section class="avatars" aria-label="Estado de agentes">
-          <.provider_avatar :for={provider <- @providers} provider={provider} />
-        </section>
-
-        <section class="activity-panel">
-          <div class="activity-heading">
-            <div>
-              <p class="eyebrow">Actividad reciente</p>
-              <h2>{activity_title(@state.history)}</h2>
-            </div>
-            <button
-              :if={@state.history != []}
-              id="clear-history"
-              class="text-button"
-              phx-click="clear-history"
-            >
-              Limpiar
-            </button>
-          </div>
-
-          <div :if={@state.history == []} id="empty-state" class="empty-state">
-            <span class="empty-orbit"></span>
-            <p>
-              Aún no hay actividad. Los avatares despertarán cuando Codex o Claude empiecen a trabajar.
-            </p>
-          </div>
-
-          <div
-            :if={@state.history != []}
-            id="event-list"
-            class="event-list"
-            phx-update="stream"
-          >
-            <article
-              :for={{id, event} <- @streams.events}
-              id={id}
-              class={"event-row severity-#{event.severity} #{if event.acknowledged, do: "is-seen"}"}
-            >
-              <button class="event-main" phx-click="focus-event" phx-value-id={event.id}>
-                <span class={"provider-dot provider-#{event.provider}"}></span>
-                <span class="event-copy">
-                  <strong>{event.title}</strong>
-                  <small>{event.detail}</small>
-                </span>
-                <time>{relative_time(event.occurred_at)}</time>
-              </button>
-              <button
-                :if={!event.acknowledged}
-                class="ack-button"
-                phx-click="acknowledge"
-                phx-value-id={event.id}
-                title="Marcar como visto"
-              >
-                ✓
-              </button>
-            </article>
-          </div>
+      <main id="avatar-app" class="companion-shell" phx-hook="DragWindow">
+        <section class="companions" aria-label={"Compañero de #{@provider.label}"}>
+          <.provider_companion provider={@provider} now={@now} />
         </section>
       </main>
     </Layouts.app>
@@ -160,99 +79,182 @@ defmodule AgentAvatarWeb.AvatarLive do
   end
 
   attr :provider, :map, required: true
+  attr :now, DateTime, required: true
 
-  defp provider_avatar(assigns) do
+  defp provider_companion(assigns) do
     ~H"""
-    <button
-      id={"provider-#{@provider.provider}"}
-      class={"provider-card provider-#{@provider.provider} state-#{@provider.kind} #{if @provider.unread, do: "has-alert"}"}
-      phx-click="focus"
-      phx-value-provider={@provider.provider}
-      disabled={is_nil(@provider.event)}
-    >
-      <div class="avatar-stage">
-        <span :if={@provider.agent_count > 0} class="agent-count">{@provider.agent_count}</span>
-        <div class="orbit orbit-one"></div>
-        <div class="orbit orbit-two"></div>
-        <div class="face">
-          <div class="brow brow-left"></div>
-          <div class="brow brow-right"></div>
-          <div class="eye eye-left"><span></span></div>
-          <div class="eye eye-right"><span></span></div>
-          <div class="mouth"></div>
-        </div>
+    <article class={[
+      "provider-companion",
+      "provider-#{@provider.provider}",
+      "state-#{@provider.kind}",
+      @provider.unread && "has-alert"
+    ]}>
+      <div
+        id={"bubble-slot-#{@provider.provider}"}
+        class="bubble-slot"
+        phx-hook="BubbleVisibility"
+        data-event-id={if(@provider.bubble_event, do: @provider.bubble_event.id, else: "none")}
+        data-visible={to_string(!is_nil(@provider.bubble_event))}
+        data-sticky={to_string(sticky?(@provider.kind))}
+      >
+        <button
+          :if={@provider.bubble_event}
+          id={"bubble-#{@provider.provider}-#{@provider.bubble_event.id}"}
+          type="button"
+          class={[
+            "speech-bubble",
+            sticky?(@provider.kind) && "is-sticky",
+            !sticky?(@provider.kind) && "is-transient"
+          ]}
+          phx-hook="AnimatedBubble"
+          data-provider={@provider.provider}
+        >
+          <span class="bubble-topline">
+            <span class="bubble-source">
+              <i></i>
+              <strong>{@provider.label}</strong>
+            </span>
+            <span class="status-chip">{status_label(@provider.kind)}</span>
+          </span>
+          <span class="bubble-title">{@provider.title}</span>
+          <span class="bubble-detail">{@provider.detail}</span>
+          <span class="bubble-action">
+            <small>Abrir sesión</small>
+            <i>↗</i>
+          </span>
+        </button>
       </div>
 
-      <div class="speech">
-        <div class="speech-meta">
-          <span>{@provider.label}</span>
-          <span class="status-pill">{status_label(@provider.kind)}</span>
-        </div>
-        <strong>{@provider.title}</strong>
-        <p>{@provider.detail}</p>
-        <small :if={@provider.event}>Clic para abrir iTerm2</small>
-      </div>
-    </button>
+      <button
+        id={"provider-#{@provider.provider}"}
+        class="robot-button"
+        phx-click="focus"
+        phx-value-provider={@provider.provider}
+        aria-disabled={is_nil(@provider.event)}
+        title={if(@provider.event, do: "Abrir la sesión en iTerm2", else: @provider.label)}
+      >
+        <span :if={@provider.agent_count > 0} class="agent-count">{@provider.agent_count}</span>
+        <span class="robot-shadow"></span>
+        <span class="robot" aria-hidden="true">
+          <span class="antenna"><i></i></span>
+          <span class="ear ear-left"></span>
+          <span class="ear ear-right"></span>
+          <span class="robot-head">
+            <span class="screen-face">
+              <i class="robot-eye eye-left"></i>
+              <i class="robot-eye eye-right"></i>
+              <i class="robot-mouth"></i>
+            </span>
+          </span>
+          <span class="arm arm-left"></span>
+          <span class="arm arm-right"></span>
+          <span class="robot-body"><i>{provider_mark(@provider.provider)}</i></span>
+          <span class="leg leg-left"></span>
+          <span class="leg leg-right"></span>
+        </span>
+        <span class="nameplate">{@provider.short_label}</span>
+        <span
+          id={"usage-#{@provider.provider}"}
+          class={["usage-meter", "usage-#{usage_level(@provider.usage)}"]}
+          title={usage_title(@provider.usage, @now)}
+        >
+          <span class="usage-copy">
+            <strong>{usage_remaining(@provider.usage)}</strong>
+            <small>{usage_window(@provider.usage, @now)}</small>
+          </span>
+          <span class="usage-track" aria-hidden="true">
+            <i style={"width: #{usage_available(@provider.usage)}%"}></i>
+          </span>
+        </span>
+      </button>
+    </article>
     """
   end
 
-  defp providers(state) do
-    Enum.map(["codex", "claude"], fn provider ->
-      sessions = state.sessions |> Map.values() |> Enum.filter(&(&1.provider == provider))
-      top = Enum.min_by(sessions, &sort_key/1, fn -> nil end)
-      event = top && (top.blocking || top.event)
+  defp provider_state(state, provider) do
+    sessions = state.sessions |> Map.values() |> Enum.filter(&(&1.provider == provider))
+    top = Enum.min_by(sessions, &sort_key/1, fn -> nil end)
+    event = top && (top.blocking || top.event)
+    bubble_event = if event && event.acknowledged, do: nil, else: event
 
-      %{
-        provider: provider,
-        label: if(provider == "codex", do: "CODEX", else: "CLAUDE CODE"),
-        event: event,
-        kind: if(event, do: event.kind, else: "idle"),
-        title: if(event, do: event.title, else: "En espera"),
-        detail: if(event, do: event.detail, else: "Sin sesiones activas"),
-        unread: Enum.any?(sessions, & &1.unread),
-        agent_count:
-          sessions |> Enum.flat_map(&MapSet.to_list(&1.agents)) |> Enum.uniq() |> length(),
-        iterm_session_id: top && top.iterm_session_id,
-        session_count: length(sessions)
-      }
-    end)
+    %{
+      provider: provider,
+      label: if(provider == "codex", do: "CODEX", else: "CLAUDE CODE"),
+      short_label: if(provider == "codex", do: "Codex", else: "Claude"),
+      event: event,
+      bubble_event: bubble_event,
+      kind: if(event, do: event.kind, else: "idle"),
+      title: if(event, do: event.title, else: "En espera"),
+      detail: if(event, do: event.detail, else: "Sin sesiones activas"),
+      unread: Enum.any?(sessions, & &1.unread),
+      agent_count:
+        sessions |> Enum.flat_map(&MapSet.to_list(&1.agents)) |> Enum.uniq() |> length(),
+      iterm_session_id: top && top.iterm_session_id,
+      usage: Map.get(state.usage, provider)
+    }
   end
+
+  defp provider_param(%{"provider" => provider}) when provider in ~w(codex claude), do: provider
+  defp provider_param(_), do: "codex"
 
   defp sort_key(session) do
     event = session.blocking || session.event
+    event_priority = if event.acknowledged, do: 98, else: priority(event.kind)
 
-    {priority(event.kind), if(session.unread, do: 0, else: 1),
+    {event_priority, if(session.unread, do: 0, else: 1),
      -DateTime.to_unix(session.updated_at, :microsecond)}
   end
 
   defp priority(kind) do
     Enum.find_index(
-      ~w(needs_confirmation needs_input failed completed agent_started working session_started idle),
+      ~w(needs_confirmation needs_input failed completed task_completed agent_started working session_started idle),
       &(&1 == kind)
     ) || 99
   end
 
+  defp sticky?(kind), do: kind in ~w(needs_confirmation needs_input failed)
+
   defp status_label("needs_confirmation"), do: "CONFIRMAR"
   defp status_label("needs_input"), do: "RESPONDER"
   defp status_label("failed"), do: "ERROR"
-  defp status_label("completed"), do: "TERMINADO"
-  defp status_label("agent_started"), do: "AGENTE"
+  defp status_label(kind) when kind in ~w(completed task_completed), do: "TERMINADO"
+  defp status_label("agent_started"), do: "AGENTE ENVIADO"
   defp status_label("agent_finished"), do: "AGENTE LISTO"
   defp status_label("working"), do: "TRABAJANDO"
   defp status_label("session_started"), do: "LISTO"
-  defp status_label(_), do: "EN ESPERA"
+  defp status_label(_), do: "ACTUALIZACIÓN"
 
-  defp activity_title([]), do: "Todo tranquilo"
-  defp activity_title(history), do: "#{length(history)} eventos"
+  defp provider_mark("codex"), do: ">_"
+  defp provider_mark("claude"), do: "C"
 
-  defp relative_time(datetime) do
-    seconds = max(DateTime.diff(DateTime.utc_now(), datetime, :second), 0)
+  defp usage_available(%{remaining_percent: percent}),
+    do: percent |> round() |> max(0) |> min(100)
 
-    cond do
-      seconds < 10 -> "ahora"
-      seconds < 60 -> "#{seconds}s"
-      seconds < 3_600 -> "#{div(seconds, 60)}m"
-      true -> "#{div(seconds, 3_600)}h"
-    end
+  defp usage_available(_), do: 0
+
+  defp usage_remaining(%{remaining_percent: percent}), do: "#{round(percent)}% libre"
+  defp usage_remaining(_), do: "Calculando"
+
+  defp usage_window(%{resets_at: resets_at, window: window}, now),
+    do: UsageCountdown.short(resets_at, now) || window
+
+  defp usage_window(_, _now), do: "uso"
+
+  defp usage_level(%{remaining_percent: percent}) when percent <= 15, do: "critical"
+  defp usage_level(%{remaining_percent: percent}) when percent <= 35, do: "warning"
+  defp usage_level(%{}), do: "healthy"
+  defp usage_level(_), do: "pending"
+
+  defp usage_title(%{remaining_percent: remaining, window: window, resets_at: resets_at}, now) do
+    reset =
+      case UsageCountdown.short(resets_at, now) do
+        nil -> ""
+        "reiniciando" -> " · reiniciando ahora"
+        countdown -> " · reinicia en #{countdown}"
+      end
+
+    "#{round(remaining)}% disponible en la ventana de #{window}#{reset}"
   end
+
+  defp usage_title(_, _now), do: "Esperando datos de uso"
 end

@@ -7,6 +7,7 @@ defmodule AgentAvatar.Audio do
     "needs_confirmation" => "alarm.mp3",
     "needs_input" => "alarm.mp3",
     "agent_started" => "acknowledged.mp3",
+    "agent_finished" => "task-complete.mp3",
     "completed" => "task-complete.mp3",
     "task_completed" => "task-complete.mp3",
     "failed" => "error.mp3"
@@ -14,8 +15,10 @@ defmodule AgentAvatar.Audio do
 
   def start_link(_opts), do: GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
   def notify(event), do: GenServer.cast(__MODULE__, {:notify, event})
-  def enabled?, do: GenServer.call(__MODULE__, :enabled?)
-  def toggle, do: GenServer.call(__MODULE__, :toggle)
+
+  @doc false
+  def sound_due?(nil, _now, _debounce), do: true
+  def sound_due?(last, now, debounce), do: now - last >= debounce
 
   @impl true
   def init(_) do
@@ -28,16 +31,6 @@ defmodule AgentAvatar.Audio do
   end
 
   @impl true
-  def handle_call(:enabled?, _from, state), do: {:reply, state.enabled, state}
-
-  def handle_call(:toggle, _from, state) do
-    state = %{state | enabled: not state.enabled}
-    {:reply, state.enabled, state}
-  end
-
-  @impl true
-  def handle_cast({:notify, %{kind: "agent_finished"}}, state), do: {:noreply, state}
-
   def handle_cast({:notify, event}, %{enabled: true} = state) do
     case @sounds[event.kind] do
       nil -> {:noreply, state}
@@ -50,10 +43,10 @@ defmodule AgentAvatar.Audio do
   defp maybe_play(event, filename, state) do
     key = {event.provider, event.session_id, event.kind}
     now = System.monotonic_time(:millisecond)
-    last = Map.get(state.last_played, key, 0)
+    last = Map.get(state.last_played, key)
     debounce = if event.kind == "agent_started", do: 2_000, else: 750
 
-    if now - last >= debounce do
+    if sound_due?(last, now, debounce) do
       path = Path.join(state.sound_dir, filename)
 
       if File.regular?(path) do

@@ -22,7 +22,7 @@ directos a la sesión correcta de terminal.
 
 ```text
 Codex hooks ─┐
-             ├─ avatar-hook ─ Unix socket 0600 ─ OTP Tracker ─ LiveView/wx
+             ├─ avatar-hook ─ /tmp inbox 0700 ─ OTP Tracker ─ LiveView/wx
 Claude hooks ┘                                      ├─ SQLite local
                                                    ├─ afplay + claude-sounds
                                                    └─ iterm2:///reveal

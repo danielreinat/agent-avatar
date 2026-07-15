@@ -7,6 +7,7 @@ defmodule Mix.Tasks.AgentAvatar.Install do
   def run(_) do
     {:ok, result} = AgentAvatar.Install.install()
     Mix.shell().info("Hook instalado en #{result.hook_path}")
+    Mix.shell().info("Medidor de Claude instalado en #{result.statusline_path}")
     Mix.shell().info("Claude Code configurado en #{result.claude}")
     Mix.shell().info("Avatar iniciado y registrado en #{result.launch_agent}")
 

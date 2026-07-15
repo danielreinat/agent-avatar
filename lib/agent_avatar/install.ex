@@ -7,33 +7,107 @@ defmodule AgentAvatar.Install do
 
   def install(project_root \\ File.cwd!()) do
     home = System.user_home!()
-    install_dir = Path.join(home, "Library/Application Support/AgentAvatar/bin")
+    support_dir = Path.join(home, "Library/Application Support/AgentAvatar")
+    install_dir = Path.join(support_dir, "bin")
     hook_path = Path.join(install_dir, "avatar-hook")
+    statusline_path = Path.join(install_dir, "claude-statusline")
     File.mkdir_p!(install_dir)
     File.cp!(Path.join(project_root, "scripts/avatar-hook.sh"), hook_path)
+    File.cp!(Path.join(project_root, "scripts/claude-statusline.sh"), statusline_path)
     File.chmod!(hook_path, 0o755)
+    File.chmod!(statusline_path, 0o755)
 
     codex_path = Path.join(home, ".codex/hooks.json")
     claude_path = Path.join(home, ".claude/settings.json")
 
     update_hooks(codex_path, @codex_events, hook_path, "codex", false)
     update_hooks(claude_path, @claude_events, hook_path, "claude", true)
+    install_claude_statusline(claude_path, statusline_path, support_dir)
     launch_agent = install_launch_agent(project_root)
 
     {:ok,
-     %{hook_path: hook_path, codex: codex_path, claude: claude_path, launch_agent: launch_agent}}
+     %{
+       hook_path: hook_path,
+       statusline_path: statusline_path,
+       codex: codex_path,
+       claude: claude_path,
+       launch_agent: launch_agent
+     }}
   end
 
   def uninstall do
     home = System.user_home!()
-    hook_path = Path.join(home, "Library/Application Support/AgentAvatar/bin/avatar-hook")
+    support_dir = Path.join(home, "Library/Application Support/AgentAvatar")
+    hook_path = Path.join(support_dir, "bin/avatar-hook")
+    statusline_path = Path.join(support_dir, "bin/claude-statusline")
+    claude_path = Path.join(home, ".claude/settings.json")
     remove_hooks(Path.join(home, ".codex/hooks.json"), hook_path)
-    remove_hooks(Path.join(home, ".claude/settings.json"), hook_path)
-    restore_claude_sounds(Path.join(home, ".claude/settings.json"))
+    remove_hooks(claude_path, hook_path)
+    restore_claude_statusline(claude_path, statusline_path, support_dir)
+    restore_claude_sounds(claude_path)
     File.rm(hook_path)
+    File.rm(statusline_path)
     uninstall_launch_agent()
     :ok
   end
+
+  defp install_claude_statusline(settings_path, statusline_path, support_dir) do
+    config = read_json(settings_path)
+    current = Map.get(config, "statusLine")
+    command = quote_path(statusline_path)
+
+    unless statusline_wrapper?(current, statusline_path) do
+      original_json = Path.join(support_dir, "claude-statusline-original.json")
+      original_command = Path.join(support_dir, "claude-statusline-original-command")
+      File.write!(original_json, Jason.encode!(current))
+      File.chmod!(original_json, 0o600)
+
+      case current do
+        %{"type" => "command", "command" => existing} when is_binary(existing) ->
+          File.write!(original_command, existing)
+          File.chmod!(original_command, 0o600)
+
+        _ ->
+          File.rm(original_command)
+      end
+
+      backup(settings_path)
+
+      statusline =
+        if(is_map(current), do: current, else: %{})
+        |> Map.merge(%{"type" => "command", "command" => command})
+
+      atomic_json(settings_path, Map.put(config, "statusLine", statusline))
+    end
+  end
+
+  defp restore_claude_statusline(settings_path, statusline_path, support_dir) do
+    config = read_json(settings_path)
+    current = Map.get(config, "statusLine")
+    original_json = Path.join(support_dir, "claude-statusline-original.json")
+    original_command = Path.join(support_dir, "claude-statusline-original-command")
+
+    if statusline_wrapper?(current, statusline_path) and File.regular?(original_json) do
+      original = original_json |> File.read!() |> Jason.decode!()
+
+      restored =
+        if is_nil(original),
+          do: Map.delete(config, "statusLine"),
+          else: Map.put(config, "statusLine", original)
+
+      backup(settings_path)
+      atomic_json(settings_path, restored)
+    end
+
+    File.rm(original_json)
+    File.rm(original_command)
+  end
+
+  defp statusline_wrapper?(%{"command" => command}, statusline_path)
+       when is_binary(command),
+       do: String.contains?(command, statusline_path)
+
+  defp statusline_wrapper?(_, _), do: false
 
   defp install_launch_agent(project_root) do
     home = System.user_home!()

@@ -20,7 +20,9 @@ config :agent_avatar, AgentAvatarWeb.Endpoint,
 config :agent_avatar,
   desktop_enabled: false,
   audio_enabled: false,
-  socket_path: Path.join(System.tmp_dir!(), "agent_avatar_test.sock")
+  socket_path: Path.join(System.tmp_dir!(), "agent_avatar_test.sock"),
+  inbox_path: Path.join(System.tmp_dir!(), "agent_avatar_test_inbox"),
+  usage_cache_path: nil
 
 # Print only warnings and errors during test
 config :logger, level: :warning
