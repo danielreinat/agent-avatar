@@ -38,7 +38,7 @@ const Hooks = {
       let lastY = 0
 
       this.el.addEventListener("pointerdown", event => {
-        const dragSurface = event.target.closest(".robot")
+        const dragSurface = event.target.closest(".robot, .session-count")
         if (event.button !== 0 || !dragSurface) return
         dragging = true
         moved = false
@@ -119,6 +119,13 @@ const Hooks = {
         }, 8000)
 
         this.visibilityTimer = setTimeout(() => {
+          const currentBubble = this.el.querySelector(".speech-bubble")
+          if (currentBubble?.dataset.autoAck === "true") {
+            this.pushEvent("acknowledge-transient", {
+              provider: currentBubble.dataset.provider,
+              event_id: Number(currentBubble.dataset.eventId),
+            })
+          }
           this.pushEvent("bubble-visibility", {visible: false})
         }, 8400)
       }
@@ -127,20 +134,36 @@ const Hooks = {
   AnimatedBubble: {
     mounted() {
       this.focusTimer = null
+      this.exitRequested = false
       this.onClick = event => {
         event.preventDefault()
         if (this.el.classList.contains("is-exiting")) return
 
+        this.exitRequested = true
         this.el.classList.add("is-exiting")
         this.focusTimer = setTimeout(() => {
           this.pushEvent("focus", {provider: this.el.dataset.provider})
-        }, 300)
+        }, 390)
       }
       this.el.addEventListener("click", this.onClick)
     },
     destroyed() {
       clearTimeout(this.focusTimer)
       this.el.removeEventListener("click", this.onClick)
+
+      if (!this.exitRequested && !this.el.classList.contains("is-exiting")) {
+        const host = document.querySelector(`.provider-${this.el.dataset.provider}`)
+        if (!host) return
+
+        const ghost = this.el.cloneNode(true)
+        ghost.removeAttribute("id")
+        ghost.removeAttribute("phx-hook")
+        ghost.removeAttribute("data-phx-hook")
+        ghost.classList.remove("is-sticky", "is-transient")
+        ghost.classList.add("is-exiting", "bubble-exit-clone")
+        host.appendChild(ghost)
+        setTimeout(() => ghost.remove(), 420)
+      }
     }
   }
 }

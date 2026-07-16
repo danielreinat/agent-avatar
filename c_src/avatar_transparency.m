@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 #include "erl_nif.h"
 #include <math.h>
+#include <unistd.h>
 
 static const void *AvatarHitControllerKey = &AvatarHitControllerKey;
 
@@ -297,6 +298,78 @@ static ERL_NIF_TERM loaded(ErlNifEnv *env, int argc,
   return enif_make_atom(env, "true");
 }
 
+static ERL_NIF_TERM set_application_icon(ErlNifEnv *env, int argc,
+                                         const ERL_NIF_TERM argv[]) {
+  ErlNifBinary path;
+
+  if (argc != 1 || !enif_inspect_binary(env, argv[0], &path)) {
+    return enif_make_badarg(env);
+  }
+
+  NSString *icon_path =
+      [[NSString alloc] initWithBytes:path.data
+                              length:path.size
+                            encoding:NSUTF8StringEncoding];
+  __block BOOL loaded = NO;
+
+  void (^apply_icon)(void) = ^{
+    NSImage *icon = [[NSImage alloc] initWithContentsOfFile:icon_path];
+
+    if (icon != nil) {
+      NSApp.applicationIconImage = icon;
+      loaded = YES;
+    }
+  };
+
+  if (NSThread.isMainThread) {
+    apply_icon();
+  } else {
+    dispatch_sync(dispatch_get_main_queue(), apply_icon);
+  }
+
+  return enif_make_atom(env, loaded ? "ok" : "error");
+}
+
+static ERL_NIF_TERM activate_application(ErlNifEnv *env, int argc,
+                                         const ERL_NIF_TERM argv[]) {
+  (void)argv;
+
+  if (argc != 0) {
+    return enif_make_badarg(env);
+  }
+
+  void (^activate)(void) = ^{
+    if (@available(macOS 14.0, *)) {
+      [NSApp activate];
+    } else {
+      [NSApp activateIgnoringOtherApps:YES];
+    }
+  };
+
+  if (NSThread.isMainThread) {
+    activate();
+  } else {
+    dispatch_sync(dispatch_get_main_queue(), activate);
+  }
+
+  return enif_make_atom(env, "ok");
+}
+
+static ERL_NIF_TERM quit_application(ErlNifEnv *env, int argc,
+                                     const ERL_NIF_TERM argv[]) {
+  (void)env;
+  (void)argv;
+
+  if (argc != 0) {
+    return enif_make_badarg(env);
+  }
+
+  // wxWidgets may dereference already-released top-level windows during the
+  // normal BEAM shutdown sequence on macOS. _exit avoids that unsafe cleanup
+  // phase and still reports a successful application exit to launchd.
+  _exit(0);
+}
+
 static ERL_NIF_TERM activate_iterm(ErlNifEnv *env, int argc,
                                    const ERL_NIF_TERM argv[]) {
   (void)argv;
@@ -339,6 +412,11 @@ static ErlNifFunc nif_functions[] = {
     {"make_transparent", 1, make_transparent, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"configure_hit_testing", 3, configure_hit_testing,
      ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"set_application_icon", 1, set_application_icon,
+     ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"activate_application", 0, activate_application,
+     ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"quit_application", 0, quit_application, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"activate_iterm", 0, activate_iterm, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"loaded?", 0, loaded}};
 

@@ -8,6 +8,7 @@ defmodule AgentAvatarWeb.AvatarLive do
 
   @usage_tick 30_000
   @display_tick 5_000
+  @session_fresh_seconds 12 * 60 * 60
 
   @impl true
   def mount(params, _session, socket) do
@@ -27,6 +28,7 @@ defmodule AgentAvatarWeb.AvatarLive do
      |> assign(:now, now)
      |> assign(:state, state)
      |> assign(:provider_name, provider)
+     |> assign(:selected_session_id, nil)
      |> assign(:provider, provider_state(state, provider, now))}
   end
 
@@ -35,6 +37,7 @@ defmodule AgentAvatarWeb.AvatarLive do
     {:noreply,
      socket
      |> assign(:state, state)
+     |> assign(:selected_session_id, nil)
      |> assign(:provider, provider_state(state, socket.assigns.provider_name, socket.assigns.now))}
   end
 
@@ -50,21 +53,58 @@ defmodule AgentAvatarWeb.AvatarLive do
     {:noreply,
      socket
      |> assign(:now, now)
-     |> assign(:provider, provider_state(socket.assigns.state, socket.assigns.provider_name, now))}
+     |> assign(
+       :provider,
+       provider_state(
+         socket.assigns.state,
+         socket.assigns.provider_name,
+         now,
+         socket.assigns.selected_session_id
+       )
+     )}
   end
 
   @impl true
   def handle_event("focus", %{"provider" => provider}, socket) do
     case socket.assigns.provider do
       %{provider: ^provider, event: %{id: id}, iterm_session_id: session_id} ->
-        ITerm.reveal(session_id)
-        Tracker.acknowledge(id)
+        case ITerm.reveal(session_id) do
+          :ok ->
+            Tracker.acknowledge(id)
+
+          {:error, :missing_session} ->
+            ITerm.activate()
+            Tracker.acknowledge(id)
+        end
 
       _ ->
         :ok
     end
 
-    {:noreply, socket}
+    {:noreply, assign(socket, :selected_session_id, nil)}
+  end
+
+  def handle_event("next-session", %{"provider" => provider}, socket) do
+    current = socket.assigns.provider
+
+    if current.provider == provider do
+      selected_session_id = next_session_id(current.session_ids, current.session_id)
+
+      {:noreply,
+       socket
+       |> assign(:selected_session_id, selected_session_id)
+       |> assign(
+         :provider,
+         provider_state(
+           socket.assigns.state,
+           socket.assigns.provider_name,
+           socket.assigns.now,
+           selected_session_id
+         )
+       )}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_event("move-window", %{"dx" => dx, "dy" => dy}, socket)
@@ -76,6 +116,21 @@ defmodule AgentAvatarWeb.AvatarLive do
   def handle_event("bubble-visibility", %{"visible" => visible?}, socket)
       when is_boolean(visible?) do
     AgentAvatar.WindowStyler.set_bubble(socket.assigns.provider_name, visible?)
+    {:noreply, socket}
+  end
+
+  def handle_event(
+        "acknowledge-transient",
+        %{"provider" => provider, "event_id" => event_id},
+        socket
+      )
+      when is_integer(event_id) do
+    event = Enum.find(socket.assigns.state.history, &(&1.id == event_id))
+
+    if event && event.provider == provider && event.kind == "working" do
+      Tracker.acknowledge(event_id)
+    end
+
     {:noreply, socket}
   end
 
@@ -122,18 +177,25 @@ defmodule AgentAvatarWeb.AvatarLive do
           ]}
           phx-hook="AnimatedBubble"
           data-provider={@provider.provider}
+          data-event-id={@provider.bubble_event.id}
+          data-auto-ack={to_string(@provider.kind == "working")}
         >
+          <span class="bubble-chrome" aria-hidden="true"></span>
+          <span class="bubble-connector" aria-hidden="true"><i></i></span>
           <span class="bubble-topline">
             <span class="bubble-source">
               <i></i>
               <strong>{@provider.label}</strong>
+              <em :if={@provider.session_count > 1}>
+                {@provider.session_position}/{@provider.session_count}
+              </em>
             </span>
             <span class="status-chip">{status_label(@provider.kind)}</span>
           </span>
           <span class="bubble-title">{@provider.title}</span>
           <span class="bubble-detail">{@provider.detail}</span>
           <span class="bubble-action">
-            <small>Abrir sesión</small>
+            <small>{bubble_action(@provider)}</small>
             <i>↗</i>
           </span>
         </button>
@@ -145,7 +207,7 @@ defmodule AgentAvatarWeb.AvatarLive do
         phx-click="focus"
         phx-value-provider={@provider.provider}
         aria-disabled={is_nil(@provider.event)}
-        title={if(@provider.event, do: "Abrir la sesión en iTerm2", else: @provider.label)}
+        title={provider_title(@provider)}
       >
         <span :if={@provider.agent_count > 0} class="agent-count">{@provider.agent_count}</span>
         <span class="robot-shadow"></span>
@@ -153,6 +215,7 @@ defmodule AgentAvatarWeb.AvatarLive do
           <span class="antenna"><i></i></span>
           <span class="ear ear-left"></span>
           <span class="ear ear-right"></span>
+          <span class="neck"></span>
           <span class="robot-head">
             <span class="screen-face">
               <i class="robot-eye eye-left"></i>
@@ -161,11 +224,13 @@ defmodule AgentAvatarWeb.AvatarLive do
               <i class="screen-tool"></i>
             </span>
           </span>
-          <span class="arm arm-left"></span>
-          <span class="arm arm-right"></span>
+          <span class="work-pick"><i></i></span>
+          <span class="arm arm-left"><i class="hand"></i></span>
+          <span class="arm arm-right"><i class="hand"></i></span>
           <span class="robot-body"><i>{provider_mark(@provider.provider)}</i></span>
-          <span class="leg leg-left"></span>
-          <span class="leg leg-right"></span>
+          <span class="hip"></span>
+          <span class="leg leg-left"><i></i></span>
+          <span class="leg leg-right"><i></i></span>
         </span>
         <span class="nameplate">{@provider.short_label}</span>
         <span
@@ -173,22 +238,40 @@ defmodule AgentAvatarWeb.AvatarLive do
           class={["usage-meter", "usage-#{usage_level(@provider.usage)}"]}
           title={usage_title(@provider.usage, @now)}
         >
-          <span class="usage-copy">
-            <strong>{usage_remaining(@provider.usage)}</strong>
-            <small>{usage_window(@provider.usage, @now)}</small>
-          </span>
           <span class="usage-track" aria-hidden="true">
             <i style={"width: #{usage_available(@provider.usage)}%"}></i>
           </span>
         </span>
       </button>
+
+      <button
+        :if={@provider.session_count > 1}
+        type="button"
+        class={["session-count", @provider.pending_count > 1 && "has-pending"]}
+        phx-click="next-session"
+        phx-value-provider={@provider.provider}
+        title={"Cambiar de sesión · #{session_count_label(@provider)}"}
+        aria-label={"Cambiar de sesión. #{session_count_label(@provider)}"}
+      >
+        <i aria-hidden="true"></i>
+        {@provider.session_position}/{@provider.session_count}
+      </button>
     </article>
     """
   end
 
-  defp provider_state(state, provider, now) do
-    sessions = state.sessions |> Map.values() |> Enum.filter(&(&1.provider == provider))
-    top = Enum.min_by(sessions, &sort_key/1, fn -> nil end)
+  defp provider_state(state, provider, now, selected_session_id \\ nil) do
+    sessions =
+      state.sessions
+      |> Map.values()
+      |> Enum.filter(&(&1.provider == provider))
+      |> Enum.filter(&relevant_session?(&1, now))
+      |> Enum.sort_by(&sort_key/1)
+
+    top =
+      Enum.find(sessions, &(&1.session_id == selected_session_id)) ||
+        default_session(sessions)
+
     event = top && (top.blocking || top.event)
     bubble_event = if event && event.acknowledged, do: nil, else: event
     kind = DisplayState.kind(event, top, now)
@@ -203,6 +286,12 @@ defmodule AgentAvatarWeb.AvatarLive do
       title: if(kind == "sleeping", do: "Descansando", else: event_title(event)),
       detail: if(kind == "sleeping", do: "Sin actividad reciente", else: event_detail(event)),
       unread: Enum.any?(sessions, & &1.unread),
+      session_count: length(sessions),
+      pending_count: Enum.count(sessions, & &1.unread),
+      session_label: session_label(top),
+      session_id: top && top.session_id,
+      session_ids: Enum.map(sessions, & &1.session_id),
+      session_position: session_position(sessions, top),
       agent_count:
         sessions |> Enum.flat_map(&MapSet.to_list(&1.agents)) |> Enum.uniq() |> length(),
       iterm_session_id: top && top.iterm_session_id,
@@ -224,7 +313,72 @@ defmodule AgentAvatarWeb.AvatarLive do
     event_priority = if event.acknowledged, do: 98, else: priority(event.kind)
 
     {event_priority, if(session.unread, do: 0, else: 1),
+     if(session.iterm_session_id, do: 0, else: 1),
      -DateTime.to_unix(session.updated_at, :microsecond)}
+  end
+
+  defp bubble_action(%{iterm_session_id: nil}), do: "Abrir iTerm · sin pestaña exacta"
+
+  defp bubble_action(%{pending_count: count}) when count > 1,
+    do: "Abrir · quedan #{count} avisos"
+
+  defp bubble_action(%{session_count: count, session_label: label}) when count > 1,
+    do: "Abrir · #{label}"
+
+  defp bubble_action(_provider), do: "Abrir sesión"
+
+  defp provider_title(%{event: nil} = provider), do: provider.label
+
+  defp provider_title(%{iterm_session_id: nil}),
+    do: "Esta sesión no está enlazada con una pestaña de iTerm2"
+
+  defp provider_title(provider), do: "Abrir #{provider.session_label} en iTerm2"
+
+  defp session_count_label(%{session_count: count, pending_count: 0}),
+    do: "#{count} sesiones detectadas"
+
+  defp session_count_label(%{session_count: count, pending_count: 1}),
+    do: "#{count} sesiones · 1 aviso pendiente"
+
+  defp session_count_label(%{session_count: count, pending_count: pending}),
+    do: "#{count} sesiones · #{pending} avisos pendientes"
+
+  defp session_label(%{cwd: cwd}) when is_binary(cwd) and cwd != "" do
+    case Path.basename(cwd) do
+      "." -> "sesión"
+      "/" -> "sesión"
+      name -> name
+    end
+  end
+
+  defp session_label(_), do: "sesión"
+
+  defp default_session(sessions) do
+    Enum.find(sessions, &working_session?/1) || List.first(sessions)
+  end
+
+  defp working_session?(session) do
+    event = session.blocking || session.event
+    event && event.kind == "working"
+  end
+
+  defp session_position(_sessions, nil), do: 0
+
+  defp session_position(sessions, top) do
+    Enum.find_index(sessions, &(&1.session_id == top.session_id)) + 1
+  end
+
+  defp next_session_id([], _current), do: nil
+
+  defp next_session_id(session_ids, current) do
+    current_index = Enum.find_index(session_ids, &(&1 == current)) || -1
+    Enum.at(session_ids, rem(current_index + 1, length(session_ids)))
+  end
+
+  defp relevant_session?(session, now) do
+    session.unread or
+      (session.event.kind != "session_ended" and
+         DateTime.diff(now, session.updated_at, :second) <= @session_fresh_seconds)
   end
 
   defp priority(kind) do
@@ -255,14 +409,6 @@ defmodule AgentAvatarWeb.AvatarLive do
     do: percent |> round() |> max(0) |> min(100)
 
   defp usage_available(_), do: 0
-
-  defp usage_remaining(%{remaining_percent: percent}), do: "#{round(percent)}% libre"
-  defp usage_remaining(_), do: "Calculando"
-
-  defp usage_window(%{resets_at: resets_at, window: window}, now),
-    do: UsageCountdown.short(resets_at, now) || window
-
-  defp usage_window(_, _now), do: "uso"
 
   defp usage_level(%{remaining_percent: percent}) when percent <= 15, do: "critical"
   defp usage_level(%{remaining_percent: percent}) when percent <= 35, do: "warning"

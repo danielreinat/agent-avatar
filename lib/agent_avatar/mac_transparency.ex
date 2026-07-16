@@ -13,6 +13,9 @@ defmodule AgentAvatar.MacTransparency do
 
   def make_transparent(_native_handle), do: :unsupported
   def configure_hit_testing(_native_handle, _provider, _bubble_visible), do: :unsupported
+  def set_application_icon(_path), do: :unsupported
+  def activate_application, do: :unsupported
+  def quit_application, do: :unsupported
   def activate_iterm, do: :unsupported
   def loaded?, do: false
 end
