@@ -78,18 +78,66 @@ defmodule AgentAvatar.TrackerTest do
     end
   end
 
+  for provider <- ~w(claude codex) do
+    test "keeps concurrent #{provider} sessions independent" do
+      provider = unquote(provider)
+
+      ingest_for(provider, "Stop", nil, "session-a", "iterm-a")
+      ingest_for(provider, "Stop", nil, "session-b", "iterm-b")
+
+      state = Tracker.snapshot()
+      first = state.sessions[{provider, "session-a"}]
+      second = state.sessions[{provider, "session-b"}]
+
+      assert first.unread
+      assert second.unread
+      assert first.iterm_session_id == "iterm-a"
+      assert second.iterm_session_id == "iterm-b"
+
+      assert :ok = Tracker.acknowledge(first.event.id)
+      state = Tracker.snapshot()
+
+      refute state.sessions[{provider, "session-a"}].unread
+      assert state.sessions[{provider, "session-b"}].unread
+    end
+
+    test "new work clears an older unread state only in its #{provider} session" do
+      provider = unquote(provider)
+
+      ingest_for(provider, "PermissionRequest", nil, "session-a", "iterm-a")
+      ingest_for(provider, "Stop", nil, "session-b", "iterm-b")
+      ingest_for(provider, "UserPromptSubmit", nil, "session-a", "iterm-a")
+
+      state = Tracker.snapshot()
+      first = state.sessions[{provider, "session-a"}]
+      second = state.sessions[{provider, "session-b"}]
+
+      refute first.unread
+      assert is_nil(first.blocking)
+      assert second.unread
+    end
+  end
+
   defp ingest(event_name, notification_type \\ nil) do
     ingest_for("claude", event_name, notification_type)
   end
 
-  defp ingest_for(provider, event_name, notification_type \\ nil) do
+  defp ingest_for(
+         provider,
+         event_name,
+         notification_type \\ nil,
+         session_id \\ nil,
+         iterm_session_id \\ "iterm-session"
+       ) do
+    session_id = session_id || "#{provider}-session"
+
     payload = %{
       "hook_event_name" => event_name,
       "notification_type" => notification_type,
-      "session_id" => "#{provider}-session"
+      "session_id" => session_id
     }
 
-    Tracker.ingest(provider, "iterm-session", payload)
+    Tracker.ingest(provider, iterm_session_id, payload)
     Tracker.snapshot()
   end
 

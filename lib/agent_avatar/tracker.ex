@@ -33,16 +33,7 @@ defmodule AgentAvatar.Tracker do
         put_event(state, event)
       end)
 
-    sessions =
-      Map.new(state.sessions, fn {key, session} ->
-        unread =
-          session.blocking != nil or
-            (session.event.kind in @unread_kinds and not session.event.acknowledged)
-
-        {key, %{session | unread: unread}}
-      end)
-
-    {:ok, %{state | sessions: sessions, history: history}}
+    {:ok, %{state | history: history}}
   end
 
   @impl true
@@ -123,7 +114,7 @@ defmodule AgentAvatar.Tracker do
       | event: event,
         blocking: blocking,
         agents: agents,
-        unread: current.unread or event.kind in @unread_kinds,
+        unread: session_unread(current, blocking, event),
         updated_at: event.occurred_at,
         iterm_session_id: event.iterm_session_id || current.iterm_session_id,
         cwd: event.cwd || current.cwd
@@ -159,12 +150,32 @@ defmodule AgentAvatar.Tracker do
   defp update_agents(agents, _), do: agents
 
   defp update_blocking(_blocking, %{kind: kind} = event)
-       when kind in ~w(needs_confirmation needs_input), do: event
+       when kind in ~w(needs_confirmation needs_input) and not event.acknowledged,
+       do: event
+
+  defp update_blocking(_blocking, %{kind: kind, acknowledged: true})
+       when kind in ~w(needs_confirmation needs_input),
+       do: nil
 
   defp update_blocking(_blocking, %{kind: kind})
        when kind in ~w(working completed failed session_ended), do: nil
 
   defp update_blocking(blocking, _), do: blocking
+
+  # A new working/session lifecycle event resolves an older notice from that
+  # same session. Informational events keep the previous unread state because
+  # they may arrive between a completion and its acknowledgement.
+  defp session_unread(_current, blocking, _event) when not is_nil(blocking), do: true
+
+  defp session_unread(_current, _blocking, %{kind: kind, acknowledged: acknowledged?})
+       when kind in @unread_kinds,
+       do: not acknowledged?
+
+  defp session_unread(_current, _blocking, %{kind: kind})
+       when kind in ~w(working session_started session_ended),
+       do: false
+
+  defp session_unread(current, _blocking, _event), do: current.unread
 
   # Claude emits Stop when work finishes and may emit Notification/idle_prompt
   # one minute later. They are one lifecycle notice, not two completions. Keep

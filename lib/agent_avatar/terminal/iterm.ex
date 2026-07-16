@@ -50,6 +50,11 @@ defmodule AgentAvatar.Terminal.ITerm do
     end
   end
 
+  def activate do
+    MacTransparency.activate_iterm()
+    :ok
+  end
+
   @doc false
   def session_uuid(session_id) when is_binary(session_id) do
     session_id

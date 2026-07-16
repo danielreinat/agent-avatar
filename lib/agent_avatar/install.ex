@@ -23,6 +23,7 @@ defmodule AgentAvatar.Install do
     update_hooks(codex_path, @codex_events, hook_path, "codex", false)
     update_hooks(claude_path, @claude_events, hook_path, "claude", true)
     install_claude_statusline(claude_path, statusline_path, support_dir)
+    application = install_application(project_root)
     launch_agent = install_launch_agent(project_root)
 
     {:ok,
@@ -31,6 +32,7 @@ defmodule AgentAvatar.Install do
        statusline_path: statusline_path,
        codex: codex_path,
        claude: claude_path,
+       application: application,
        launch_agent: launch_agent
      }}
   end
@@ -48,6 +50,7 @@ defmodule AgentAvatar.Install do
     File.rm(hook_path)
     File.rm(statusline_path)
     uninstall_launch_agent()
+    File.rm_rf(application_path(home))
     :ok
   end
 
@@ -139,7 +142,7 @@ defmodule AgentAvatar.Install do
       <key>RunAtLoad</key>
       <true/>
       <key>KeepAlive</key>
-      <true/>
+      <false/>
       <key>ProcessType</key>
       <string>Interactive</string>
       <key>StandardOutPath</key>
@@ -153,6 +156,71 @@ defmodule AgentAvatar.Install do
     File.write!(plist, body)
     restart_launch_agent(plist)
     plist
+  end
+
+  defp install_application(project_root) do
+    home = System.user_home!()
+    release = Path.join(project_root, "_build/prod/rel/agent_avatar/bin/agent_avatar")
+    application = application_path(home)
+    contents = Path.join(application, "Contents")
+    executable_dir = Path.join(contents, "MacOS")
+    resources = Path.join(contents, "Resources")
+    executable = Path.join(executable_dir, "Agent Avatar")
+
+    File.mkdir_p!(executable_dir)
+    File.mkdir_p!(resources)
+    File.cp!(Path.join(project_root, "priv/app_icon.icns"), Path.join(resources, "AppIcon.icns"))
+
+    File.write!(Path.join(contents, "Info.plist"), application_plist())
+    File.write!(executable, application_launcher(release))
+    File.chmod!(executable, 0o755)
+    application
+  end
+
+  defp application_path(home), do: Path.join(home, "Applications/Agent Avatar.app")
+
+  defp application_plist do
+    """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+      <key>CFBundleDisplayName</key>
+      <string>Agent Avatar</string>
+      <key>CFBundleExecutable</key>
+      <string>Agent Avatar</string>
+      <key>CFBundleIconFile</key>
+      <string>AppIcon</string>
+      <key>CFBundleIdentifier</key>
+      <string>#{@launch_label}</string>
+      <key>CFBundleName</key>
+      <string>Agent Avatar</string>
+      <key>CFBundlePackageType</key>
+      <string>APPL</string>
+      <key>CFBundleShortVersionString</key>
+      <string>0.1.0</string>
+      <key>LSMinimumSystemVersion</key>
+      <string>13.0</string>
+      <key>NSHighResolutionCapable</key>
+      <true/>
+    </dict>
+    </plist>
+    """
+  end
+
+  defp application_launcher(release) do
+    """
+    #!/bin/sh
+    LABEL=#{shell_quote(@launch_label)}
+    DOMAIN="gui/$(/usr/bin/id -u)"
+    RELEASE=#{shell_quote(release)}
+
+    if /bin/launchctl print "$DOMAIN/$LABEL" 2>/dev/null | /usr/bin/grep -q "state = running"; then
+      "$RELEASE" rpc 'AgentAvatar.WindowStyler.show()' >/dev/null 2>&1 || true
+    else
+      /bin/launchctl kickstart "$DOMAIN/$LABEL" >/dev/null 2>&1
+    fi
+    """
   end
 
   defp uninstall_launch_agent do
@@ -291,4 +359,6 @@ defmodule AgentAvatar.Install do
   end
 
   defp quote_path(path), do: ~s("#{path}")
+
+  defp shell_quote(value), do: "'" <> String.replace(value, "'", "'\"'\"'") <> "'"
 end

@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="shell" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#17233b"/>
+      <stop offset="1" stop-color="#090d18"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6aa0ff"/>
+      <stop offset="1" stop-color="#2e5bd8"/>
+    </linearGradient>
+    <linearGradient id="orange" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffb65f"/>
+      <stop offset="1" stop-color="#e4682f"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%">
+      <feDropShadow dx="0" dy="34" stdDeviation="30" flood-color="#000814" flood-opacity=".55"/>
+    </filter>
+    <clipPath id="icon-mask">
+      <rect x="52" y="52" width="920" height="920" rx="214"/>
+    </clipPath>
+    <clipPath id="left-half">
+      <rect width="512" height="1024"/>
+    </clipPath>
+    <clipPath id="right-half">
+      <rect x="512" width="512" height="1024"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#icon-mask)">
+    <rect x="52" y="52" width="920" height="920" rx="214" fill="url(#shell)"/>
+    <circle cx="250" cy="260" r="330" fill="#3977ff" opacity=".20"/>
+    <circle cx="790" cy="770" r="360" fill="#ff7b39" opacity=".18"/>
+    <path d="M52 742 278 516l458 456H52Z" fill="#121b2e" opacity=".62"/>
+    <path d="M972 670 758 456 242 972h730Z" fill="#101725" opacity=".52"/>
+  </g>
+
+  <rect x="68" y="68" width="888" height="888" rx="198" fill="none" stroke="#cde0ff" stroke-opacity=".13" stroke-width="14"/>
+
+  <g filter="url(#shadow)">
+    <!-- antenna -->
+    <path d="M476 170h72v50h38v92H438v-92h38Z" fill="#111827" stroke="#080b13" stroke-width="18" stroke-linejoin="round"/>
+    <rect x="466" y="164" width="92" height="72" rx="18" fill="#dce8ff"/>
+    <rect x="478" y="176" width="34" height="48" rx="9" fill="#6b99f7"/>
+    <rect x="512" y="176" width="34" height="48" rx="9" fill="#f28a46"/>
+
+    <!-- ears -->
+    <path d="M246 400h72v200h-72l-38-38V438Z" fill="#244cae" stroke="#0a0e19" stroke-width="22" stroke-linejoin="round"/>
+    <path d="M778 400h-72v200h72l38-38V438Z" fill="#cf572a" stroke="#0a0e19" stroke-width="22" stroke-linejoin="round"/>
+
+    <!-- split helmet -->
+    <path d="M340 300h172v390H340l-74-74V374Z" fill="url(#blue)" clip-path="url(#left-half)"/>
+    <path d="M512 300h172l74 74v242l-74 74H512Z" fill="url(#orange)" clip-path="url(#right-half)"/>
+    <path d="M340 300h344l74 74v242l-74 74H340l-74-74V374Z" fill="none" stroke="#090d17" stroke-width="28" stroke-linejoin="round"/>
+    <path d="M352 314h320" stroke="#e8f1ff" stroke-opacity=".45" stroke-width="18" stroke-linecap="square"/>
+
+    <!-- face screen -->
+    <path d="M358 386h308l42 42v174l-42 42H358l-42-42V428Z" fill="#11182a" stroke="#090c15" stroke-width="22" stroke-linejoin="round"/>
+    <path d="M380 414h264l34 34v128l-34 34H380l-34-34V448Z" fill="#17223a"/>
+    <path d="M380 414h132v196H380l-34-34V448Z" fill="#1b2d54" opacity=".62"/>
+    <path d="M512 414h132l34 34v128l-34 34H512Z" fill="#44251e" opacity=".52"/>
+
+    <!-- pixel eyes -->
+    <path d="M402 482h72v42h-16v18h-40v-18h-16Z" fill="#72c7ff"/>
+    <path d="M550 482h72v42h-16v18h-40v-18h-16Z" fill="#ffb064"/>
+    <rect x="426" y="482" width="24" height="20" fill="#eaf7ff"/>
+    <rect x="574" y="482" width="24" height="20" fill="#fff0d8"/>
+
+    <!-- terminal smile -->
+    <path d="M432 564h32v22h32v18h-64Zm96 22h32v-22h32v40h-64Z" fill="#dceaff" opacity=".92"/>
+
+    <!-- body badge -->
+    <path d="M362 686h300v126l-42 42H404l-42-42Z" fill="#121a2c" stroke="#090d17" stroke-width="24" stroke-linejoin="round"/>
+    <path d="M386 710h126v118H410l-24-24Z" fill="#315fd6"/>
+    <path d="M512 710h126v94l-24 24H512Z" fill="#df672f"/>
+    <path d="m455 744 38 25-38 25" fill="none" stroke="#f4f8ff" stroke-width="18" stroke-linecap="square" stroke-linejoin="miter"/>
+    <rect x="535" y="780" width="48" height="18" fill="#fff1df"/>
+  </g>
+</svg>

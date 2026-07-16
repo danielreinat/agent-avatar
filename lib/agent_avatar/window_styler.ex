@@ -14,6 +14,8 @@ defmodule AgentAvatar.WindowStyler do
   def move_by(provider, dx, dy),
     do: GenServer.cast(__MODULE__, {:move_by, provider, dx, dy})
 
+  def show, do: GenServer.cast(__MODULE__, {:show, nil})
+
   def set_bubble(provider, visible?) when is_boolean(visible?) do
     if Process.whereis(__MODULE__),
       do: GenServer.cast(__MODULE__, {:set_bubble, provider, visible?})
@@ -21,8 +23,10 @@ defmodule AgentAvatar.WindowStyler do
 
   @impl true
   def init(_) do
+    set_application_icon()
+    GenServer.cast(Desktop.Env, {:register_window, self()})
     Enum.each(@providers, &Process.send_after(self(), {:open, &1}, 0))
-    {:ok, %{windows: %{}}}
+    {:ok, %{windows: %{}, quitting?: false}}
   end
 
   @impl true
@@ -36,6 +40,9 @@ defmodule AgentAvatar.WindowStyler do
           style: :agent_avatar_wx.avatar_style()
         )
 
+      connect_close(frame)
+      menu_bar = install_application_menu(frame)
+      window_icon = set_window_icon(frame)
       :wxFrame.setSizer(frame, :wxBoxSizer.new(Desktop.Wx.wxHORIZONTAL()))
       :wxWindow.setBackgroundColour(frame, {0, 0, 0, 0})
       :wxWindow.setBackgroundStyle(frame, :agent_avatar_wx.transparent_background())
@@ -50,7 +57,14 @@ defmodule AgentAvatar.WindowStyler do
       apply_shape(frame, provider, false)
       make_transparent(webview, provider, false)
 
-      window = %{frame: frame, webview: webview, bubble_visible: false}
+      window = %{
+        frame: frame,
+        webview: webview,
+        menu_bar: menu_bar,
+        window_icon: window_icon,
+        bubble_visible: false
+      }
+
       Process.send_after(self(), {:make_transparent, provider}, 400)
       Process.send_after(self(), {:make_transparent, provider}, 1_500)
 
@@ -99,6 +113,29 @@ defmodule AgentAvatar.WindowStyler do
 
   def handle_cast({:move_by, _, _, _}, state), do: {:noreply, state}
 
+  def handle_cast({:show, _url}, state) do
+    :wx.set_env(Desktop.Env.wx_env())
+
+    Enum.each(state.windows, fn {_provider, %{frame: frame}} ->
+      :wxWindow.show(frame)
+      :wxWindow.raise(frame)
+    end)
+
+    MacTransparency.activate_application()
+    {:noreply, state}
+  end
+
+  def handle_cast(:quit, %{quitting?: false} = state) do
+    case MacTransparency.quit_application() do
+      :unsupported -> Desktop.OS.shutdown()
+      _ -> :ok
+    end
+
+    {:noreply, %{state | quitting?: true}}
+  end
+
+  def handle_cast(:quit, state), do: {:noreply, state}
+
   def handle_cast({:set_bubble, provider, visible?}, state)
       when provider in @providers and is_boolean(visible?) do
     case get_in(state, [:windows, provider]) do
@@ -129,6 +166,54 @@ defmodule AgentAvatar.WindowStyler do
 
   defp desktop_url(provider),
     do: AgentAvatarWeb.Endpoint.desktop_url() <> "?provider=#{provider}"
+
+  defp connect_close(frame) do
+    :wxFrame.connect(frame, :close_window,
+      callback: fn _event, close_event ->
+        if :wxCloseEvent.canVeto(close_event), do: :wxCloseEvent.veto(close_event)
+        GenServer.cast(__MODULE__, :quit)
+      end
+    )
+  end
+
+  defp install_application_menu(frame) do
+    menu_bar = :wxMenuBar.new()
+    :wxFrame.setMenuBar(frame, menu_bar)
+    apple_menu = :wxMenuBar.oSXGetAppleMenu(menu_bar)
+    :wxMenu.setTitle(apple_menu, ~c"Agent Avatar")
+
+    Enum.each(:wxMenu.getMenuItems(apple_menu), fn item ->
+      if :wxMenuItem.getId(item) == Desktop.Wx.wxID_EXIT() do
+        :wxMenuItem.setText(item, ~c"Salir de Agent Avatar\tCtrl+Q")
+      else
+        :wxMenu.delete(apple_menu, item)
+      end
+    end)
+
+    :wxFrame.connect(frame, :command_menu_selected,
+      callback: fn _event, _object -> GenServer.cast(__MODULE__, :quit) end
+    )
+
+    menu_bar
+  end
+
+  defp set_application_icon do
+    MacTransparency.set_application_icon(app_icon_path())
+  end
+
+  defp set_window_icon(frame) do
+    case Desktop.Image.new_icon(:agent_avatar, "app_icon.png") do
+      {:ok, icon} ->
+        :wxTopLevelWindow.setIcon(frame, icon)
+        icon
+
+      _ ->
+        nil
+    end
+  end
+
+  defp app_icon_path,
+    do: :agent_avatar |> :code.priv_dir() |> Path.join("app_icon.png")
 
   defp apply_shape(frame, provider, bubble_visible?) do
     bitmap = shape_bitmap(provider, bubble_visible?)

@@ -42,4 +42,34 @@ defmodule AgentAvatarWeb.PageControllerTest do
     assert has_element?(claude, ".speech-bubble .status-chip", "RECORDATORIO")
     assert has_element?(claude, ".speech-bubble", "Claude sigue esperando tu atención")
   end
+
+  test "shows concurrent sessions and advances their pending notices independently", %{conn: conn} do
+    for {session_id, iterm_session_id, cwd} <- [
+          {"claude-one", "w0t0p0:ONE", "/tmp/project-one"},
+          {"claude-two", "w0t0p1:TWO", "/tmp/project-two"}
+        ] do
+      Tracker.ingest("claude", iterm_session_id, %{
+        "hook_event_name" => "Stop",
+        "session_id" => session_id,
+        "cwd" => cwd
+      })
+    end
+
+    state = Tracker.snapshot()
+    {:ok, claude, _html} = live(conn, ~p"/?provider=claude")
+
+    assert has_element?(claude, ".session-count", "2")
+    assert has_element?(claude, ".bubble-source", "1/2")
+    assert has_element?(claude, ".speech-bubble .bubble-action", "quedan 2 avisos")
+
+    claude |> element(".session-count") |> render_click()
+    assert has_element?(claude, ".bubble-source", "2/2")
+
+    first_event = state.sessions[{"claude", "claude-one"}].event
+    assert :ok = Tracker.acknowledge(first_event.id)
+
+    assert has_element?(claude, ".session-count", "2")
+    refute has_element?(claude, ".speech-bubble .bubble-action", "quedan 2 avisos")
+    assert has_element?(claude, ".speech-bubble")
+  end
 end
