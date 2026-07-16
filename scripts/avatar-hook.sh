@@ -7,10 +7,27 @@ PROVIDER="${1:-}"
 SOCKET_PATH="${AGENT_AVATAR_SOCKET:-$HOME/Library/Application Support/AgentAvatar/events.sock}"
 USER_ID="$(/usr/bin/id -u 2>/dev/null || printf unknown)"
 INBOX_PATH="${AGENT_AVATAR_INBOX:-/tmp/agent-avatar-$USER_ID/inbox}"
+TERMINAL_REFERENCE="${ITERM_SESSION_ID:-}"
 
 case "$PROVIDER" in
   codex|claude|codex_usage|claude_usage) ;;
   *) exit 0 ;;
+esac
+
+# Codex can execute hooks from a long-lived process whose ITERM_SESSION_ID was
+# inherited from a different tab. Its parent process still has the actual iTerm
+# pane connected to stdin/stdout, so prefer that TTY whenever it is available.
+TTY_PATH="${AGENT_AVATAR_TTY:-}"
+
+if [ -z "$TTY_PATH" ] && [ -x /usr/sbin/lsof ]; then
+  TTY_PATH="$(
+    /usr/sbin/lsof -a -p "$PPID" -d 0,1,2 2>/dev/null |
+      /usr/bin/awk '$NF ~ "^/dev/ttys[0-9]+$" {print $NF; exit}'
+  )"
+fi
+
+case "$TTY_PATH" in
+  /dev/*) TERMINAL_REFERENCE="tty:$TTY_PATH" ;;
 esac
 
 # Codex hooks can run inside a sandbox that intentionally blocks Unix sockets.
@@ -24,7 +41,7 @@ if /bin/mkdir -p "$INBOX_PATH" 2>/dev/null; then
   if [ -n "$TEMP_EVENT" ]; then
     {
       printf '%s\n' "$PROVIDER"
-      printf '%s\n' "${ITERM_SESSION_ID:-}"
+      printf '%s\n' "$TERMINAL_REFERENCE"
       /bin/cat
     } >"$TEMP_EVENT"
 
@@ -52,7 +69,7 @@ fi
 
 {
   printf '%s\n' "$PROVIDER"
-  printf '%s\n' "${ITERM_SESSION_ID:-}"
+  printf '%s\n' "$TERMINAL_REFERENCE"
   /bin/cat
 } | "$SENDER" -U --send-only --idle-timeout 1s "$SOCKET_PATH" >/dev/null 2>&1 || true
 
