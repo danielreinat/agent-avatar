@@ -5,6 +5,18 @@ This is a web application written using the Phoenix web framework.
 - Use `mix precommit` alias when you are done with all changes and fix any pending issues
 - Use the already included and available `:req` (`Req`) library for HTTP requests, **avoid** `:httpoison`, `:tesla`, and `:httpc`. Req is included by default and is the preferred HTTP client for Phoenix apps
 
+### Mandatory change workflow
+
+- Every code change must keep the test suite aligned with the current behavior:
+  - Add tests for every new function or behavior at the appropriate public boundary
+  - Update tests that become obsolete because behavior has changed
+  - Delete tests that no longer describe valid or supported behavior
+- Run `mix precommit` before considering a change complete, and fix every reported issue
+- For every change, create or update a local work log under `logs/` and local technical documentation under `docs/`
+- The local log and documentation must explain what changed, why it changed, relevant implementation decisions, and how the result was validated
+- Never commit files under `logs/` or `docs/`; verify that Git ignores them before publishing
+- Every completed change must be committed and pushed to the current remote branch. Do not leave completed work only in the local worktree
+
 ### Phoenix v1.8 guidelines
 
 - **Always** begin your LiveView templates with `<Layouts.app flash={@flash} ...>` which wraps all inner content

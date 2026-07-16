@@ -488,21 +488,23 @@ button { font: inherit; }
 .session-count {
   position: absolute;
   z-index: 15;
-  left: 84px;
-  bottom: 110px;
+  left: calc(50% + 10px);
+  bottom: 37px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-width: 35px;
-  height: 19px;
-  padding: 0 6px 0 5px;
-  border: 2px solid #fff;
-  border-radius: 2px;
+  justify-content: center;
+  gap: 3px;
+  min-width: 31px;
+  height: 17px;
+  padding: 0 4px;
+  border: 2px solid var(--outline);
+  border-radius: 0;
   color: #fff;
   background: var(--accent-dark);
-  box-shadow: 3px 3px 0 rgba(18,27,45,.2);
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent-light), transparent 20%), 2px 2px 0 rgba(18,27,45,.22);
+  clip-path: polygon(3px 0, 100% 0, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0 100%, 0 3px);
   font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
-  font-size: 8px;
+  font-size: 7px;
   font-weight: 950;
   cursor: pointer;
   pointer-events: auto;
@@ -513,21 +515,21 @@ button { font: inherit; }
 
 .session-count i {
   position: relative;
-  width: 8px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border: 1px solid currentColor;
-  border-radius: 1px;
+  border-radius: 0;
 }
 
 .session-count i::before {
   content: "";
   position: absolute;
-  top: -4px;
+  top: -3px;
   left: 2px;
-  width: 7px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border: 1px solid currentColor;
-  border-radius: 1px;
+  border-radius: 0;
   opacity: .65;
 }
 
