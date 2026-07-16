@@ -14,14 +14,16 @@ defmodule AgentAvatarWeb.PageControllerTest do
     assert has_element?(codex, "#avatar-app")
     assert has_element?(codex, "#provider-codex")
     assert has_element?(codex, ".provider-codex.state-sleeping")
-    assert has_element?(codex, "#usage-codex", "Calculando")
+    assert has_element?(codex, "#usage-codex .usage-track")
+    refute has_element?(codex, "#usage-codex .usage-copy")
     refute has_element?(codex, "#provider-claude")
     refute has_element?(codex, "#audio-toggle")
 
     {:ok, claude, _html} = live(conn, ~p"/?provider=claude")
     assert has_element?(claude, "#provider-claude")
     assert has_element?(claude, ".provider-claude.state-sleeping")
-    assert has_element?(claude, "#usage-claude", "Calculando")
+    assert has_element?(claude, "#usage-claude .usage-track")
+    refute has_element?(claude, "#usage-claude .usage-copy")
     refute has_element?(claude, "#provider-codex")
   end
 
@@ -71,5 +73,31 @@ defmodule AgentAvatarWeb.PageControllerTest do
     assert has_element?(claude, ".session-count", "2")
     refute has_element?(claude, ".speech-bubble .bubble-action", "quedan 2 avisos")
     assert has_element?(claude, ".speech-bubble")
+  end
+
+  for provider <- ~w(claude codex) do
+    test "defaults to the first working #{provider} session", %{conn: conn} do
+      provider = unquote(provider)
+      provider_name = if provider == "claude", do: "Claude", else: "Codex"
+
+      Tracker.ingest(provider, "w0t0p0:DONE", %{
+        "hook_event_name" => "Stop",
+        "session_id" => "#{provider}-completed",
+        "cwd" => "/tmp/completed-project"
+      })
+
+      Tracker.ingest(provider, "w0t0p1:WORKING", %{
+        "hook_event_name" => "UserPromptSubmit",
+        "session_id" => "#{provider}-working",
+        "cwd" => "/tmp/working-project"
+      })
+
+      Tracker.snapshot()
+      {:ok, avatar, _html} = live(conn, "/?provider=#{provider}")
+
+      assert has_element?(avatar, ".provider-#{provider}.state-working")
+      assert has_element?(avatar, ".speech-bubble", "#{provider_name} está trabajando")
+      assert has_element?(avatar, ".bubble-source", "2/2")
+    end
   end
 end

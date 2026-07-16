@@ -248,45 +248,67 @@ defmodule AgentAvatar.WindowStyler do
   end
 
   defp draw_robot_mask(dc) do
-    # Pixel-shaped hit area matching the static CSS robot. No invisible
-    # rectangle remains around the head, arms or legs.
-    :wxDC.drawRoundedRectangle(dc, {123, 111, 14, 14}, 3)
-    :wxDC.drawRectangle(dc, {126, 114, 8, 20})
-    :wxDC.drawRoundedRectangle(dc, {76, 147, 15, 27}, 2)
-    :wxDC.drawRoundedRectangle(dc, {169, 147, 15, 27}, 2)
+    # Silhouette matching the monitor-headed robot, including its pickaxe.
+    :wxDC.drawRoundedRectangle(dc, {122, 108, 16, 18}, 4)
 
     :wxDC.drawPolygon(dc, [
-      {96, 129},
-      {164, 129},
-      {164, 132},
-      {171, 132},
-      {171, 138},
-      {176, 138},
-      {176, 181},
-      {171, 181},
-      {171, 188},
-      {164, 188},
-      {164, 192},
-      {96, 192},
-      {96, 189},
-      {89, 189},
-      {89, 182},
-      {84, 182},
-      {84, 138},
-      {89, 138},
-      {89, 133},
-      {96, 133}
+      {90, 127},
+      {170, 127},
+      {180, 137},
+      {180, 184},
+      {169, 195},
+      {91, 195},
+      {80, 184},
+      {80, 137}
     ])
 
-    :wxDC.drawPolygon(dc, [{92, 193}, {109, 193}, {101, 226}, {83, 226}])
-    :wxDC.drawPolygon(dc, [{151, 193}, {168, 193}, {177, 226}, {159, 226}])
-    :wxDC.drawRoundedRectangle(dc, {107, 191, 46, 34}, 3)
-    :wxDC.drawRoundedRectangle(dc, {106, 219, 22, 17}, 2)
-    :wxDC.drawRoundedRectangle(dc, {132, 219, 22, 17}, 2)
+    :wxDC.drawRectangle(dc, {73, 153, 16, 27})
+    :wxDC.drawRectangle(dc, {171, 153, 16, 27})
+    :wxDC.drawRoundedRectangle(dc, {118, 188, 24, 16}, 4)
+
+    :wxDC.drawPolygon(dc, [
+      {109, 195},
+      {151, 195},
+      {158, 202},
+      {158, 227},
+      {152, 234},
+      {108, 234},
+      {102, 227},
+      {102, 202}
+    ])
+
+    :wxDC.drawPolygon(dc, [{88, 198}, {106, 198}, {106, 232}, {101, 237}, {84, 233}, {84, 202}])
+
+    :wxDC.drawPolygon(dc, [{154, 198}, {172, 198}, {176, 202}, {176, 233}, {159, 237}, {154, 232}])
+
+    :wxDC.drawPolygon(dc, [{105, 226}, {125, 226}, {129, 230}, {129, 244}, {101, 244}, {101, 230}])
+
+    :wxDC.drawPolygon(dc, [{135, 226}, {155, 226}, {159, 230}, {159, 244}, {131, 244}, {131, 230}])
+
+    :wxDC.drawPolygon(dc, [
+      {65, 186},
+      {87, 181},
+      {100, 190},
+      {91, 200},
+      {88, 238},
+      {78, 238},
+      {78, 201},
+      {63, 199}
+    ])
 
     # The name plate and usage meter are visible parts of the companion too.
-    :wxDC.drawRoundedRectangle(dc, {99, 236, 62, 17}, 2)
-    :wxDC.drawRectangle(dc, {74, 253, 112, 17})
+    :wxDC.drawPolygon(dc, [
+      {94, 229},
+      {166, 229},
+      {171, 234},
+      {171, 248},
+      {166, 253},
+      {94, 253},
+      {89, 248},
+      {89, 234}
+    ])
+
+    :wxDC.drawRectangle(dc, {74, 263, 112, 5})
   end
 
   defp draw_bubble_mask(dc, provider) do

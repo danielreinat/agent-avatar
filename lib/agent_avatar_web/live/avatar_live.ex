@@ -215,6 +215,7 @@ defmodule AgentAvatarWeb.AvatarLive do
           <span class="antenna"><i></i></span>
           <span class="ear ear-left"></span>
           <span class="ear ear-right"></span>
+          <span class="neck"></span>
           <span class="robot-head">
             <span class="screen-face">
               <i class="robot-eye eye-left"></i>
@@ -223,11 +224,13 @@ defmodule AgentAvatarWeb.AvatarLive do
               <i class="screen-tool"></i>
             </span>
           </span>
-          <span class="arm arm-left"></span>
-          <span class="arm arm-right"></span>
+          <span class="work-pick"><i></i></span>
+          <span class="arm arm-left"><i class="hand"></i></span>
+          <span class="arm arm-right"><i class="hand"></i></span>
           <span class="robot-body"><i>{provider_mark(@provider.provider)}</i></span>
-          <span class="leg leg-left"></span>
-          <span class="leg leg-right"></span>
+          <span class="hip"></span>
+          <span class="leg leg-left"><i></i></span>
+          <span class="leg leg-right"><i></i></span>
         </span>
         <span class="nameplate">{@provider.short_label}</span>
         <span
@@ -235,10 +238,6 @@ defmodule AgentAvatarWeb.AvatarLive do
           class={["usage-meter", "usage-#{usage_level(@provider.usage)}"]}
           title={usage_title(@provider.usage, @now)}
         >
-          <span class="usage-copy">
-            <strong>{usage_remaining(@provider.usage)}</strong>
-            <small>{usage_window(@provider.usage, @now)}</small>
-          </span>
           <span class="usage-track" aria-hidden="true">
             <i style={"width: #{usage_available(@provider.usage)}%"}></i>
           </span>
@@ -270,7 +269,8 @@ defmodule AgentAvatarWeb.AvatarLive do
       |> Enum.sort_by(&sort_key/1)
 
     top =
-      Enum.find(sessions, &(&1.session_id == selected_session_id)) || List.first(sessions)
+      Enum.find(sessions, &(&1.session_id == selected_session_id)) ||
+        default_session(sessions)
 
     event = top && (top.blocking || top.event)
     bubble_event = if event && event.acknowledged, do: nil, else: event
@@ -353,6 +353,15 @@ defmodule AgentAvatarWeb.AvatarLive do
 
   defp session_label(_), do: "sesión"
 
+  defp default_session(sessions) do
+    Enum.find(sessions, &working_session?/1) || List.first(sessions)
+  end
+
+  defp working_session?(session) do
+    event = session.blocking || session.event
+    event && event.kind == "working"
+  end
+
   defp session_position(_sessions, nil), do: 0
 
   defp session_position(sessions, top) do
@@ -400,14 +409,6 @@ defmodule AgentAvatarWeb.AvatarLive do
     do: percent |> round() |> max(0) |> min(100)
 
   defp usage_available(_), do: 0
-
-  defp usage_remaining(%{remaining_percent: percent}), do: "#{round(percent)}% libre"
-  defp usage_remaining(_), do: "Calculando"
-
-  defp usage_window(%{resets_at: resets_at, window: window}, now),
-    do: UsageCountdown.short(resets_at, now) || window
-
-  defp usage_window(_, _now), do: "uso"
 
   defp usage_level(%{remaining_percent: percent}) when percent <= 15, do: "critical"
   defp usage_level(%{remaining_percent: percent}) when percent <= 35, do: "warning"

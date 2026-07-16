@@ -38,11 +38,13 @@ defmodule AgentAvatar.Terminal.ITerm do
   end
 
   def reveal(session_id) do
-    with {:ok, _url} <- reveal_url(session_id) do
+    with {:ok, url} <- reveal_url(session_id) do
       Task.Supervisor.start_child(AgentAvatar.TaskSupervisor, fn ->
-        select_window_and_tab(session_id)
-        MacTransparency.activate_iterm()
-        Process.sleep(80)
+        # iTerm's reveal URL consumes the complete ITERM_SESSION_ID and brings
+        # its exact window, tab and split pane to the front. AppleScript remains
+        # as a delayed reinforcement for older iTerm releases.
+        open_reveal_url(url)
+        Process.sleep(120)
         select_window_and_tab(session_id)
       end)
 
@@ -67,6 +69,21 @@ defmodule AgentAvatar.Terminal.ITerm do
   end
 
   def session_uuid(_), do: nil
+
+  @doc false
+  def open_reveal_url(url) when is_binary(url) do
+    case System.cmd("/usr/bin/open", [url], stderr_to_stdout: true) do
+      {_output, 0} ->
+        :ok
+
+      {output, status} ->
+        Logger.warning(
+          "Could not reveal the iTerm2 session URL (#{status}): #{String.trim(output)}"
+        )
+
+        {:error, :open_url}
+    end
+  end
 
   @doc false
   def select_window_and_tab(session_id) do
