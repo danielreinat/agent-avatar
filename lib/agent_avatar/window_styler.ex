@@ -3,6 +3,7 @@ defmodule AgentAvatar.WindowStyler do
   use GenServer
   require Logger
 
+  alias AgentAvatar.AvatarGeometry
   alias AgentAvatar.MacTransparency
 
   @providers ~w(codex claude)
@@ -247,11 +248,13 @@ defmodule AgentAvatar.WindowStyler do
     bitmap
   end
 
+  # Every mask coordinate is expressed in the unscaled 260x270 design space and
+  # runs through AvatarGeometry, so the silhouette shrinks exactly like the CSS.
   defp draw_robot_mask(dc) do
     # Silhouette matching the monitor-headed robot, including its pickaxe.
-    :wxDC.drawRoundedRectangle(dc, {122, 108, 16, 18}, 4)
+    draw_rounded_rectangle(dc, {122, 108, 16, 18}, 4)
 
-    :wxDC.drawPolygon(dc, [
+    draw_polygon(dc, [
       {90, 127},
       {170, 127},
       {180, 137},
@@ -262,11 +265,11 @@ defmodule AgentAvatar.WindowStyler do
       {80, 137}
     ])
 
-    :wxDC.drawRectangle(dc, {73, 153, 16, 27})
-    :wxDC.drawRectangle(dc, {171, 153, 16, 27})
-    :wxDC.drawRoundedRectangle(dc, {118, 188, 24, 16}, 4)
+    draw_rectangle(dc, {73, 153, 16, 27})
+    draw_rectangle(dc, {171, 153, 16, 27})
+    draw_rounded_rectangle(dc, {118, 188, 24, 16}, 4)
 
-    :wxDC.drawPolygon(dc, [
+    draw_polygon(dc, [
       {109, 195},
       {151, 195},
       {158, 202},
@@ -277,15 +280,15 @@ defmodule AgentAvatar.WindowStyler do
       {102, 202}
     ])
 
-    :wxDC.drawPolygon(dc, [{88, 198}, {106, 198}, {106, 232}, {101, 237}, {84, 233}, {84, 202}])
+    draw_polygon(dc, [{88, 198}, {106, 198}, {106, 232}, {101, 237}, {84, 233}, {84, 202}])
 
-    :wxDC.drawPolygon(dc, [{154, 198}, {172, 198}, {176, 202}, {176, 233}, {159, 237}, {154, 232}])
+    draw_polygon(dc, [{154, 198}, {172, 198}, {176, 202}, {176, 233}, {159, 237}, {154, 232}])
 
-    :wxDC.drawPolygon(dc, [{105, 226}, {125, 226}, {129, 230}, {129, 244}, {101, 244}, {101, 230}])
+    draw_polygon(dc, [{105, 226}, {125, 226}, {129, 230}, {129, 244}, {101, 244}, {101, 230}])
 
-    :wxDC.drawPolygon(dc, [{135, 226}, {155, 226}, {159, 230}, {159, 244}, {131, 244}, {131, 230}])
+    draw_polygon(dc, [{135, 226}, {155, 226}, {159, 230}, {159, 244}, {131, 244}, {131, 230}])
 
-    :wxDC.drawPolygon(dc, [
+    draw_polygon(dc, [
       {65, 186},
       {87, 181},
       {100, 190},
@@ -297,7 +300,7 @@ defmodule AgentAvatar.WindowStyler do
     ])
 
     # The name plate and usage meter are visible parts of the companion too.
-    :wxDC.drawPolygon(dc, [
+    draw_polygon(dc, [
       {94, 229},
       {166, 229},
       {171, 234},
@@ -308,14 +311,23 @@ defmodule AgentAvatar.WindowStyler do
       {89, 234}
     ])
 
-    :wxDC.drawRectangle(dc, {74, 263, 112, 5})
+    draw_rectangle(dc, {74, 263, 112, 5})
   end
 
   defp draw_bubble_mask(dc, provider) do
     bubble_x = if provider == "claude", do: 28, else: 8
-    :wxDC.drawRoundedRectangle(dc, {bubble_x, 5, 224, 118}, 18)
-    :wxDC.drawPolygon(dc, [{115, 108}, {145, 108}, {130, 138}])
+    draw_rounded_rectangle(dc, {bubble_x, 5, 224, 118}, 18)
+    draw_polygon(dc, [{115, 108}, {145, 108}, {130, 138}])
   end
+
+  defp draw_rectangle(dc, rect),
+    do: :wxDC.drawRectangle(dc, AvatarGeometry.rect(rect))
+
+  defp draw_rounded_rectangle(dc, rect, radius),
+    do: :wxDC.drawRoundedRectangle(dc, AvatarGeometry.rect(rect), AvatarGeometry.size(radius))
+
+  defp draw_polygon(dc, points),
+    do: :wxDC.drawPolygon(dc, AvatarGeometry.points(points))
 
   defp position_window(frame, provider) do
     display = :wxDisplay.new(0)

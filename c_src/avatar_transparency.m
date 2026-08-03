@@ -26,8 +26,19 @@ static BOOL point_in_triangle(CGFloat x, CGFloat y, NSPoint a, NSPoint b,
   return alpha >= 0 && beta >= 0 && gamma >= 0;
 }
 
-static BOOL avatar_hit_test(CGFloat x, CGFloat y, BOOL claude,
+// Companion scale and its fixed point, the spot where the robot stands. Must
+// match `--avatar-scale` in app.css and AgentAvatar.AvatarGeometry.
+static const CGFloat kAvatarScale = 0.7;
+static const CGFloat kAvatarAnchorX = 130.0;
+static const CGFloat kAvatarAnchorY = 268.0;
+
+static BOOL avatar_hit_test(CGFloat window_x, CGFloat window_y, BOOL claude,
                             BOOL bubble_visible) {
+  // Every shape below is written in the unscaled design space, so the incoming
+  // point is mapped back into it instead of scaling each coordinate.
+  CGFloat x = kAvatarAnchorX + (window_x - kAvatarAnchorX) / kAvatarScale;
+  CGFloat y = kAvatarAnchorY + (window_y - kAvatarAnchorY) / kAvatarScale;
+
   if (bubble_visible) {
     CGFloat bubble_x = claude ? 28 : 8;
     if (point_in_rect(x, y, bubble_x, 5, 224, 118) ||

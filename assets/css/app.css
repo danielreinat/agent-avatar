@@ -8,6 +8,12 @@
   color: #172033;
   background: transparent;
   font-synthesis: none;
+
+  /* Companion size. The drawing is composed on a 260x270 px canvas and scaled as
+     a whole from the robot's feet. Changing this value requires changing
+     AgentAvatar.AvatarGeometry and kAvatarScale in avatar_transparency.m too,
+     which define the window mask and the native hit testing. */
+  --avatar-scale: .7;
 }
 
 * { box-sizing: border-box; }
@@ -34,6 +40,10 @@ button { font: inherit; }
   min-width: 0;
   height: 100%;
   pointer-events: none;
+  /* The anchor is (130, 268): the spot where the robot stands. It matches
+     AvatarGeometry.anchor/0 and kAvatarAnchorX/Y in the NIF. */
+  transform: scale(var(--avatar-scale));
+  transform-origin: 50% calc(100% - 2px);
 }
 
 .bubble-slot { display: contents; }
